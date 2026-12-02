@@ -7,6 +7,7 @@ import core.InputHandler;
 import core.WorldManager;
 import core.XboxControllerReader.XboxInput;
 import entity.enemy.Boss;
+import entity.enemy.FinalBossVex;
 import entity.player.CyberVanguard;
 import entity.player.PlayableCharacter;
 import world.DroppedPoint;
@@ -94,6 +95,8 @@ public class GamePanel extends JPanel implements Runnable {
                 } else if (currentState == GameState.DIALOG) {
                     currentState = GameState.PLAYING;
                     input.resetAllKeys();
+                } else if (currentState == GameState.VICTORY) {
+                    handleVictoryMouseClick(e.getX(), e.getY());
                 }
             }
         });
@@ -172,6 +175,10 @@ public class GamePanel extends JPanel implements Runnable {
             updateShopState();
             return;
         }
+        if (currentState == GameState.VICTORY) {
+            updateVictoryState();
+            return;
+        }
 
         if (currentState == GameState.PLAYING) {
             if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
@@ -200,7 +207,6 @@ public class GamePanel extends JPanel implements Runnable {
 
             worldManager.update(dt, input);
 
-            // Animasi trailing bar HP Boss
             Boss boss = worldManager.getActiveBoss();
             if (boss != lastTrackedBoss) {
                 lastTrackedBoss = boss;
@@ -214,7 +220,10 @@ public class GamePanel extends JPanel implements Runnable {
                 }
             }
 
-            if (worldManager.consumeDialogRequest()) {
+            if (worldManager.consumeVictoryRequest()) {
+                currentState = GameState.VICTORY;
+                input.resetAllKeys();
+            } else if (worldManager.consumeDialogRequest()) {
                 activeDialogSpeaker = worldManager.getPendingDialogSpeaker();
                 activeDialogText = worldManager.getPendingDialogText();
                 currentState = GameState.DIALOG;
@@ -224,6 +233,36 @@ public class GamePanel extends JPanel implements Runnable {
                 shopFeedback = "Pilih modul peningkatan lalu tekan [ENTER / A / Klik].";
                 shopFeedbackColor = CYAN_ACCENT;
                 currentState = GameState.SHOP;
+                input.resetAllKeys();
+            }
+        }
+    }
+
+    private void updateVictoryState() {
+        if (input.isKeyJustPressed(KeyEvent.VK_ENTER)
+                || input.isKeyJustPressed(KeyEvent.VK_ESCAPE)
+                || input.getXbox().isJustPressed(XboxInput.A)) {
+            currentState = GameState.PLAYING;
+            input.resetAllKeys();
+        } else if (input.isKeyJustPressed(KeyEvent.VK_R)
+                || input.getXbox().isJustPressed(XboxInput.X)) {
+            worldManager.restartOperation();
+            currentState = GameState.PLAYING;
+            input.resetAllKeys();
+        }
+    }
+
+    private void handleVictoryMouseClick(int mx, int my) {
+        int px = 260;
+        int py = 110;
+        int btnY = py + 412;
+        if (my >= btnY && my <= btnY + 42) {
+            if (mx >= px + 60 && mx <= px + 360) {
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+            } else if (mx >= px + 400 && mx <= px + 700) {
+                worldManager.restartOperation();
+                currentState = GameState.PLAYING;
                 input.resetAllKeys();
             }
         }
@@ -470,7 +509,9 @@ public class GamePanel extends JPanel implements Runnable {
         drawHud(g2);
         drawBossHealthBar(g2);
 
-        if (currentState == GameState.DIALOG) {
+        if (currentState == GameState.VICTORY) {
+            drawVictoryOverlay(g2);
+        } else if (currentState == GameState.DIALOG) {
             drawDialogOverlay(g2, interactKey);
         } else if (currentState == GameState.SHOP) {
             drawShopOverlay(g2);
@@ -491,51 +532,126 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        int barW = 700;
-        int barH = 20;
+        boolean isFinalBoss = (boss instanceof FinalBossVex);
+        int barW = isFinalBoss ? 780 : 700;
+        int barH = isFinalBoss ? 22 : 20;
         int bx = (SCREEN_WIDTH - barW) / 2;
         int by = SCREEN_HEIGHT - 64;
 
-        // Panel gelap belakang Boss Bar
-        g2.setColor(new Color(9, 13, 24, 225));
-        g2.fillRect(bx - 16, by - 32, barW + 32, 64);
-        g2.setColor(boss.getPhase() == 2 ? new Color(239, 68, 68) : new Color(148, 163, 184));
-        g2.drawRect(bx - 16, by - 32, barW + 32, 64);
+        g2.setColor(new Color(9, 13, 24, 232));
+        g2.fillRect(bx - 16, by - 34, barW + 32, 68);
+        g2.setColor(boss.getPhase() == 2 ? AMBER_ACCENT : (isFinalBoss ? RED_ACCENT : new Color(148, 163, 184)));
+        g2.drawRect(bx - 16, by - 34, barW + 32, 68);
 
-        // Nama Boss & Indikator Fase
         g2.setFont(new Font("Consolas", Font.BOLD, 15));
-        g2.setColor(boss.getPhase() == 2 ? new Color(252, 165, 165) : TEXT_LIGHT);
-        String phaseTag = boss.getPhase() == 2 ? "  [OVERDRIVE]" : "";
-        g2.drawString(boss.getBossTitle() + phaseTag, bx, by - 10);
+        g2.setColor(boss.getPhase() == 2 ? AMBER_ACCENT : TEXT_LIGHT);
+        String phaseTag = "";
+        if (boss.getPhase() == 2) {
+            phaseTag = isFinalBoss ? "  [PHASE 2: SOVEREIGN OVERDRIVE]" : "  [OVERDRIVE]";
+        } else if (isFinalBoss) {
+            phaseTag = "  [PHASE 1]";
+        }
+        g2.drawString(boss.getBossTitle() + phaseTag, bx, by - 12);
 
         String hpText = boss.getHp() + " / " + boss.getMaxHp();
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(AMBER_ACCENT);
-        g2.drawString(hpText, bx + barW - hpText.length() * 8, by - 10);
+        g2.drawString(hpText, bx + barW - hpText.length() * 8, by - 12);
 
-        // Track latar
         g2.setColor(new Color(30, 20, 32));
         g2.fillRect(bx, by, barW, barH);
 
-        // Trailing damage bar (kuning-oranye memudar lambat)
         int trailW = (int) Math.round(barW * Math.max(0.0, Math.min(1.0, bossTrailRatio)));
         g2.setColor(new Color(245, 158, 11));
         g2.fillRect(bx, by, trailW, barH);
 
-        // Bar HP utama
         double hpRatio = Math.max(0.0, Math.min(1.0, (double) boss.getHp() / boss.getMaxHp()));
         int fillW = (int) Math.round(barW * hpRatio);
         g2.setColor(boss.getPhase() == 2 ? new Color(220, 38, 38) : new Color(185, 28, 28));
         g2.fillRect(bx, by, fillW, barH);
 
-        // Sorotan tipis atas & garis pemisah 50%
         g2.setColor(new Color(254, 202, 202, 120));
         g2.fillRect(bx, by, fillW, 4);
-        g2.setColor(new Color(250, 204, 21, 180));
+        g2.setColor(new Color(250, 204, 21, 195));
         g2.fillRect(bx + barW / 2 - 1, by, 2, barH);
 
         g2.setColor(new Color(248, 113, 113));
         g2.drawRect(bx, by, barW - 1, barH - 1);
+    }
+
+    private void drawVictoryOverlay(Graphics2D g2) {
+        PlayableCharacter player = worldManager.getPlayer();
+        g2.setColor(new Color(4, 10, 22, 215));
+        g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+        int px = 260;
+        int py = 110;
+        int pw = 760;
+        int ph = 490;
+
+        g2.setColor(new Color(12, 22, 40, 248));
+        g2.fillRect(px, py, pw, ph);
+        g2.setColor(CYAN_ACCENT);
+        g2.drawRect(px, py, pw, ph);
+        g2.fillRect(px, py, pw, 6);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 34));
+        g2.setColor(CYAN_ACCENT);
+        g2.drawString("OPERATION ACCOMPLISHED", px + 170, py + 62);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 16));
+        g2.setColor(AMBER_ACCENT);
+        g2.drawString("PROTOCOL: SKYLINE  —  INTI ENERGI STRATOS-01 BERHASIL DIAMANKAN", px + 78, py + 94);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 14));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString("Mech SOVEREIGN milik Komandan Vex berhasil dilumpuhkan di Ruang Kendali Utama.", px + 60, py + 140);
+        g2.drawString("Jaringan pertahanan sindikat Red Eclipse diputus dan kota melayang Stratos-01", px + 60, py + 162);
+        g2.drawString("kini kembali stabil di bawah kendali Markas Pusat.", px + 60, py + 184);
+
+        // Ringkasan Misi
+        g2.setColor(new Color(18, 30, 52));
+        g2.fillRect(px + 60, py + 214, pw - 120, 168);
+        g2.setColor(new Color(51, 65, 85));
+        g2.drawRect(px + 60, py + 214, pw - 120, 168);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 15));
+        g2.setColor(CYAN_ACCENT);
+        g2.drawString("LAPORAN UNIT OPERASIONAL", px + 84, py + 242);
+
+        if (player != null) {
+            g2.setFont(new Font("Consolas", Font.PLAIN, 14));
+            g2.setColor(TEXT_LIGHT);
+            g2.drawString("Unit Android     : " + player.getUnitName() + " [" + player.getRoleName() + "]", px + 84, py + 274);
+            g2.drawString("Statistik Akhir  : Max HP " + player.getMaxHp() + " (Lv" + player.getHpUpgradeLv()
+                + ")  |  ATK " + player.getAttackDamage() + " (Lv" + player.getAtkUpgradeLv()
+                + ")  |  Kit Cap " + player.getMaxRepairKits(), px + 84, py + 300);
+            g2.drawString("Sisa Skill Point : " + player.getSkillPoints() + " SP", px + 84, py + 326);
+        }
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.setColor(GREEN_XBOX);
+        String bosses = "Target Dilumpuhkan: "
+            + (worldManager.isWardenDefeated() ? "[WARDEN-02] " : "")
+            + (worldManager.isValkyrieDefeated() ? "[VALKYRIE-07] " : "")
+            + "[KOMANDAN VEX]";
+        g2.drawString(bosses, px + 84, py + 358);
+
+        // 2 Tombol Aksi
+        int btnY = py + 412;
+        g2.setColor(new Color(15, 118, 110));
+        g2.fillRect(px + 60, btnY, 300, 42);
+        g2.setColor(CYAN_ACCENT);
+        g2.drawRect(px + 60, btnY, 300, 42);
+        g2.setFont(new Font("Consolas", Font.BOLD, 14));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString("[ENTER / A] Jelajah Bebas", px + 108, btnY + 26);
+
+        g2.setColor(new Color(30, 41, 59));
+        g2.fillRect(px + 400, btnY, 300, 42);
+        g2.setColor(AMBER_ACCENT);
+        g2.drawRect(px + 400, btnY, 300, 42);
+        g2.drawString("[R / X] Mulai Ulang Operasi", px + 440, btnY + 26);
     }
 
     private void drawHud(Graphics2D g2) {
@@ -546,7 +662,6 @@ public class GamePanel extends JPanel implements Runnable {
         ControlConfig cfg = input.getConfig();
         boolean xboxConnected = input.getXbox().isConnected();
 
-        // HUD Kiri Atas
         g2.setColor(new Color(11, 18, 33, 215));
         g2.fillRect(18, 18, 360, 138);
         g2.setColor(CYAN_ACCENT);
@@ -572,7 +687,6 @@ public class GamePanel extends JPanel implements Runnable {
         String skillKey = xboxConnected ? cfg.getXboxLabel(GameAction.SKILL) : cfg.getShortKeyboardLabel(GameAction.SKILL);
         g2.drawString("SKILL [" + skillKey + "]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
 
-        // HUD Kanan Atas
         DroppedPoint dp = worldManager.getActiveDroppedPoint();
         int rightBoxH = (dp != null) ? 114 : 98;
         g2.setColor(new Color(11, 18, 33, 215));

@@ -401,7 +401,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         Rectangle2D.Double boundsX = getBounds();
         for (Platform p : platforms) {
-            if (!p.isSolid()) continue;
+            if (!p.isSolid() || p.isOneWay()) continue;
             Rectangle2D.Double pb = p.getBounds();
             if (boundsX.intersects(pb)) {
                 if (vx > 0.0) {
@@ -436,6 +436,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             vy = Math.min(MAX_FALL_SPEED, vy + effectiveGravity * dt);
         }
 
+        double prevBottom = y + height;
         y += vy * dt;
         grounded = false;
         standingPlatform = null;
@@ -445,6 +446,16 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (!p.isSolid()) continue;
             Rectangle2D.Double pb = p.getBounds();
             if (boundsY.intersects(pb)) {
+                if (p.isOneWay()) {
+                    if (vy >= 0.0 && prevBottom <= pb.y + 4.0) {
+                        y = pb.y - height;
+                        vy = 0.0;
+                        grounded = true;
+                        standingPlatform = p;
+                        boundsY = getBounds();
+                    }
+                    continue;
+                }
                 if (vy >= 0.0) {
                     y = pb.y - height;
                     vy = 0.0;

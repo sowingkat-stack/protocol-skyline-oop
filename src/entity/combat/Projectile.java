@@ -162,7 +162,7 @@ public class Projectile extends Entity {
             }
             Rectangle2D.Double bounds = getBounds();
             for (Platform p : platforms) {
-                if (p.isSolid() && bounds.intersects(p.getBounds())) {
+                if (p.isSolid() && !p.isOneWay() && bounds.intersects(p.getBounds())) {
                     active = false;
                     return;
                 }

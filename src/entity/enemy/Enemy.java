@@ -95,7 +95,7 @@ public abstract class Enemy extends Entity implements Damageable {
 
         Rectangle2D.Double bx = getBounds();
         for (Platform p : platforms) {
-            if (!p.isSolid()) continue;
+            if (!p.isSolid() || p.isOneWay()) continue;
             Rectangle2D.Double pb = p.getBounds();
             if (bx.intersects(pb)) {
                 if (vx > 0.0) {
@@ -111,6 +111,7 @@ public abstract class Enemy extends Entity implements Damageable {
 
         // Sumbu Y
         vy = Math.min(MAX_FALL_SPEED, vy + GRAVITY * dt);
+        double prevBottom = y + height;
         y += vy * dt;
         grounded = false;
 
@@ -119,6 +120,15 @@ public abstract class Enemy extends Entity implements Damageable {
             if (!p.isSolid()) continue;
             Rectangle2D.Double pb = p.getBounds();
             if (by.intersects(pb)) {
+                if (p.isOneWay()) {
+                    if (vy >= 0.0 && prevBottom <= pb.y + 4.0) {
+                        y = pb.y - height;
+                        vy = 0.0;
+                        grounded = true;
+                        by = getBounds();
+                    }
+                    continue;
+                }
                 if (vy >= 0.0) {
                     y = pb.y - height;
                     vy = 0.0;

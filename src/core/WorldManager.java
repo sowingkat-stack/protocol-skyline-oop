@@ -6,6 +6,7 @@ import entity.combat.Projectile;
 import entity.enemy.Boss;
 import entity.enemy.Drone;
 import entity.enemy.Enemy;
+import entity.enemy.FinalBossVex;
 import entity.enemy.PatrolAndroid;
 import entity.enemy.Turret;
 import entity.enemy.ValkyrieBoss;
@@ -17,8 +18,10 @@ import entity.player.NeonPhantom;
 import entity.player.PlayableCharacter;
 import entity.player.TechnoArcanist;
 import world.Checkpoint;
+import world.ControlConsole;
 import world.DroppedPoint;
 import world.EnergyBarrier;
+import world.FogGate;
 import world.GameMap;
 import world.LaserTrap;
 import world.MovingPlatform;
@@ -68,7 +71,7 @@ public class WorldManager implements WorldContext {
     private DroppedPoint activeDroppedPoint = null;
     private Interactable nearestInteractable = null;
 
-    // Gerbang, Barrier Arena, & Referensi Boss
+    // Gerbang, Barrier Arena, Konsol, & Referensi Boss
     private SecurityGate map1Gate;
     private SecurityGate map3ShortcutGate;
 
@@ -80,6 +83,11 @@ public class WorldManager implements WorldContext {
     private EnergyBarrier valkyrieEntryBarrier;
     private EnergyBarrier valkyrieExitBarrier;
 
+    private FogGate map4FogGate;
+    private EnergyBarrier vexConsoleBarrier;
+    private FinalBossVex finalBossVex;
+    private ControlConsole controlConsole;
+
     private Boss activeBoss = null;
 
     // Flag Permanen Dunia
@@ -90,11 +98,12 @@ public class WorldManager implements WorldContext {
     private boolean finalBossDefeated = false;
     private boolean inBossFight = false;
 
-    // Sinyal transisi UI ke GamePanel (Dialog & Shop)
+    // Sinyal transisi UI ke GamePanel (Dialog, Shop, Victory)
     private boolean dialogRequested = false;
     private String pendingDialogSpeaker = "";
     private String pendingDialogText = "";
     private boolean shopRequested = false;
+    private boolean victoryRequested = false;
 
     private double portalCooldown = 0.0;
 
@@ -112,6 +121,40 @@ public class WorldManager implements WorldContext {
     public void setPlayer(PlayableCharacter player) {
         this.player = player;
         loadMap(checkpointMapId, checkpointSpawnX, checkpointSpawnY, false);
+    }
+
+    /**
+     * Mereset seluruh operasi ke Sektor 1 (untuk tombol Restart pada layar Victory).
+     */
+    public void restartOperation() {
+        int currentUnitType = 1;
+        if (player instanceof TechnoArcanist) currentUnitType = 2;
+        else if (player instanceof NeonPhantom) currentUnitType = 3;
+
+        map1GateUnlocked = false;
+        map3ShortcutUnlocked = false;
+        wardenDefeated = false;
+        valkyrieDefeated = false;
+        finalBossDefeated = false;
+        inBossFight = false;
+        activeBoss = null;
+        activeDroppedPoint = null;
+        nearestInteractable = null;
+        projectiles.clear();
+        floatingTexts.clear();
+
+        checkpointMapId = 1;
+        buildAllFourMaps();
+        syncActiveCheckpointVisuals();
+
+        PlayableCharacter freshUnit;
+        switch (currentUnitType) {
+            case 2: freshUnit = new TechnoArcanist(checkpointSpawnX, checkpointSpawnY); break;
+            case 3: freshUnit = new NeonPhantom(checkpointSpawnX, checkpointSpawnY); break;
+            default: freshUnit = new CyberVanguard(checkpointSpawnX, checkpointSpawnY); break;
+        }
+        setPlayer(freshUnit);
+        showNotification("OPERASI PROTOCOL: SKYLINE DIMULAI ULANG");
     }
 
     /**
@@ -208,7 +251,6 @@ public class WorldManager implements WorldContext {
         m.addHazard(new LaserTrap(1950, 405, 10, 115, 22, 1.7, 1.4, 0.7));
         m.addPlatform(new MovingPlatform(2100, 520, 160, 24, 2100, 440, 85));
 
-        // Arena Mini-Boss 1: WARDEN-02 (x: 2320..3200, floorY = 480)
         Platform bossArena = new Platform(2320, 480, 880, 240);
         bossArena.setColors(new Color(32, 34, 58), new Color(239, 68, 68), new Color(72, 62, 98));
         m.addPlatform(bossArena);
@@ -251,16 +293,15 @@ public class WorldManager implements WorldContext {
         m.addPlatform(new Platform(1800, 380, 320, 24));
         m.addHazard(new LaserTrap(1560, 460, 10, 120, 24, 1.7, 1.4, 0.9));
 
-        // Arena Mini-Boss 2: VALKYRIE-07 (x: 2350..3400, floorY = 540) + 2 Ledge Taktis
         Platform bossArena = new Platform(2350, 540, 1050, 180);
         bossArena.setColors(new Color(34, 24, 52), new Color(192, 132, 252), new Color(84, 56, 114));
         m.addPlatform(bossArena);
 
-        Platform ledgeL = new Platform(2610, 448, 150, 20);
+        Platform ledgeL = new Platform(2610, 448, 150, 16).setOneWay(true);
         ledgeL.setColors(new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132));
         m.addPlatform(ledgeL);
 
-        Platform ledgeR = new Platform(2980, 448, 150, 20);
+        Platform ledgeR = new Platform(2980, 448, 150, 16).setOneWay(true);
         ledgeR.setColors(new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132));
         m.addPlatform(ledgeR);
 
@@ -296,19 +337,39 @@ public class WorldManager implements WorldContext {
             4, "SEKTOR 4: RUANG KENDALI UTAMA", 1600, 720,
             new Color(24, 10, 18), new Color(48, 16, 28), new Color(239, 68, 68)
         );
-        m.configureLeftPortal(3, 70, 520, 460);
+        m.configureLeftPortal(3, 70, 524, 460);
 
+        // Lantai rata Ruang Kendali Utama
         Platform mainDeck = new Platform(0, 580, 1600, 140);
         mainDeck.setColors(new Color(34, 24, 38), new Color(239, 68, 68), new Color(88, 52, 72));
         m.addPlatform(mainDeck);
 
-        Platform leftLedge = new Platform(480, 488, 150, 20);
+        // Dua pijakan taktis samping satu arah (bisa ditembus dari bawah & tidak menghalangi Komandan Vex)
+        Platform leftLedge = new Platform(480, 456, 155, 16).setOneWay(true);
         leftLedge.setColors(new Color(44, 30, 48), new Color(248, 113, 113), new Color(100, 60, 82));
         m.addPlatform(leftLedge);
 
-        Platform rightLedge = new Platform(970, 488, 150, 20);
+        Platform rightLedge = new Platform(965, 456, 155, 16).setOneWay(true);
         rightLedge.setColors(new Color(44, 30, 48), new Color(248, 113, 113), new Color(100, 60, 82));
         m.addPlatform(rightLedge);
+
+        // Fog Gate di pintu masuk arena (x = 260)
+        map4FogGate = new FogGate(260, 0, 28, 580);
+        m.addPlatform(map4FogGate);
+        m.addInteractable(map4FogGate);
+
+        // Energy Barrier pelindung Control Console di timur (x = 1396)
+        vexConsoleBarrier = new EnergyBarrier(1396, 0, 24, 580, true, new Color(239, 68, 68));
+        m.addPlatform(vexConsoleBarrier);
+
+        // Final Boss: Komandan Vex — Mech SOVEREIGN
+        finalBossVex = new FinalBossVex(1180, 580, 296, 1390);
+        m.addEnemy(finalBossVex);
+
+        // Control Console Inti Stratos-01 (x = 1468)
+        controlConsole = new ControlConsole(1468, 580);
+        m.addInteractable(controlConsole);
+
         return m;
     }
 
@@ -321,7 +382,6 @@ public class WorldManager implements WorldContext {
         }
         updateFloatingTexts(dt);
 
-        // 1. Update platform, barrier, hazard, interactable, dan DroppedPoint aktif
         currentMap.update(dt);
         if (activeDroppedPoint != null && activeDroppedPoint.getMapId() == currentMap.getMapId()) {
             activeDroppedPoint.updateInteractable(dt);
@@ -331,16 +391,11 @@ public class WorldManager implements WorldContext {
             return;
         }
 
-        // 2. Update fisika & input pemain
         player.update(dt, input, currentMap.getPlatforms(), currentMap.getWidth(), currentMap.getPitKillY());
 
-        // 3. Cek pemicu duel Mini-Boss saat pemain memasuki arena
         checkBossTriggers();
-
-        // 4. Cek interaksi objek terdekat
         updateInteractionCheck(input);
 
-        // 5. Ambil proyektil baru & camera shake dari aksi pemain
         List<Projectile> playerSpawns = player.drainPendingProjectiles();
         if (!playerSpawns.isEmpty()) {
             projectiles.addAll(playerSpawns);
@@ -350,7 +405,6 @@ public class WorldManager implements WorldContext {
             camera.triggerShake(shakeReq[0], shakeReq[1]);
         }
 
-        // 6. Update AI musuh & Boss + kumpulkan proyektil & camera shake Boss
         for (Enemy enemy : currentMap.getEnemies()) {
             if (enemy.isAlive()) {
                 enemy.updateAI(dt, player, currentMap.getPlatforms(), currentMap.getWidth(), currentMap.getPitKillY());
@@ -367,24 +421,17 @@ public class WorldManager implements WorldContext {
             }
         }
 
-        // 7. Resolusi Combat Melee & Proyektil
         resolveMeleeCombat();
         updateProjectiles(dt);
         checkEnemyDefeats();
-
-        // 8. Cek tabrakan LaserTrap / Hazard
         checkHazardCollisions();
 
-        // 9. Cek kematian pemain
         if (!player.isAlive()) {
             handlePlayerDeath();
             return;
         }
 
-        // 10. Cek transisi portal kiri / kanan
         checkPortalTransitions();
-
-        // 11. Kamera mengikuti pemain
         camera.follow(player, dt);
     }
 
@@ -395,6 +442,9 @@ public class WorldManager implements WorldContext {
         for (Enemy enemy : currentMap.getEnemies()) {
             if (enemy instanceof Boss) {
                 Boss boss = (Boss) enemy;
+                if (boss == finalBossVex) {
+                    continue; // Final Boss dipicu eksplisit melalui Fog Gate
+                }
                 if (!boss.isPermanentlyDefeated() && boss.isAlive() && !boss.isEngaged()
                         && player.getX() >= boss.getTriggerX()) {
                     boss.engage();
@@ -461,6 +511,8 @@ public class WorldManager implements WorldContext {
             for (Enemy enemy : currentMap.getEnemies()) {
                 if (!enemy.isAlive()) continue;
                 if (enemy instanceof Boss && !((Boss) enemy).isEngaged()) continue;
+                if (enemy instanceof FinalBossVex && ((FinalBossVex) enemy).isPhaseTransitioning()) continue;
+
                 if (playerHitbox.intersects(enemy.getBounds()) && enemy.tryMarkPlayerAttackHit(attackId)) {
                     double kbX = player.isFacingRight() ? kbMag : -kbMag;
                     enemy.takeDamage(dmg, kbX);
@@ -503,6 +555,8 @@ public class WorldManager implements WorldContext {
                 for (Enemy enemy : currentMap.getEnemies()) {
                     if (!enemy.isAlive() || p.hasHit(enemy)) continue;
                     if (enemy instanceof Boss && !((Boss) enemy).isEngaged()) continue;
+                    if (enemy instanceof FinalBossVex && ((FinalBossVex) enemy).isPhaseTransitioning()) continue;
+
                     if (pb.intersects(enemy.getBounds())) {
                         enemy.takeDamage(p.getDamage(), p.getKnockbackX());
                         p.markHit(enemy);
@@ -550,7 +604,8 @@ public class WorldManager implements WorldContext {
         boss.markPermanentlyDefeated();
         inBossFight = false;
         activeBoss = null;
-        camera.triggerShake(9.5, 0.35);
+        projectiles.clear();
+        camera.triggerShake(10.0, 0.42);
 
         if (boss == wardenBoss) {
             wardenDefeated = true;
@@ -562,6 +617,12 @@ public class WorldManager implements WorldContext {
             if (valkyrieEntryBarrier != null) valkyrieEntryBarrier.unlock();
             if (valkyrieExitBarrier != null) valkyrieExitBarrier.unlock();
             showNotification("MINI-BOSS DIKALAHKAN: VALKYRIE-07 — BARRIER RUANG KENDALI TERBUKA! (+200 SP)");
+        } else if (boss == finalBossVex) {
+            finalBossDefeated = true;
+            if (map4FogGate != null) map4FogGate.dissolve();
+            if (vexConsoleBarrier != null) vexConsoleBarrier.unlock();
+            if (controlConsole != null) controlConsole.setUnlocked(true);
+            showNotification("KOMANDAN VEX TUMBANG (+500 SP)! AKTIFKAN CONTROL CONSOLE DI UJUNG TIMUR!");
         }
     }
 
@@ -617,7 +678,6 @@ public class WorldManager implements WorldContext {
         for (GameMap map : maps.values()) {
             map.resetEnemies();
         }
-        // Pastikan barrier masuk terbuka lagi jika duel di-reset; barrier keluar tetap terkunci bila boss belum kalah
         if (wardenEntryBarrier != null) wardenEntryBarrier.unlock();
         if (wardenExitBarrier != null) {
             if (wardenDefeated) wardenExitBarrier.unlock(); else wardenExitBarrier.lock();
@@ -625,6 +685,15 @@ public class WorldManager implements WorldContext {
         if (valkyrieEntryBarrier != null) valkyrieEntryBarrier.unlock();
         if (valkyrieExitBarrier != null) {
             if (valkyrieDefeated) valkyrieExitBarrier.unlock(); else valkyrieExitBarrier.lock();
+        }
+        if (map4FogGate != null) {
+            if (finalBossDefeated) map4FogGate.dissolve(); else map4FogGate.resetGate();
+        }
+        if (vexConsoleBarrier != null) {
+            if (finalBossDefeated) vexConsoleBarrier.unlock(); else vexConsoleBarrier.lock();
+        }
+        if (controlConsole != null) {
+            controlConsole.setUnlocked(finalBossDefeated);
         }
         activeBoss = null;
         inBossFight = false;
@@ -634,7 +703,7 @@ public class WorldManager implements WorldContext {
         double bestY = Double.MAX_VALUE;
         for (Platform p : map.getPlatforms()) {
             if (!p.isSolid() || p instanceof MovingPlatform
-                    || p instanceof SecurityGate || p instanceof EnergyBarrier) {
+                    || p instanceof SecurityGate || p instanceof EnergyBarrier || p instanceof FogGate) {
                 continue;
             }
             if (centerX >= p.getX() + 6 && centerX <= p.getX() + p.getWidth() - 6 && p.getY() >= fallbackFootY - 30) {
@@ -848,11 +917,36 @@ public class WorldManager implements WorldContext {
     }
 
     @Override
-    public void enterBossArena() { this.inBossFight = true; }
+    public void enterBossArena() {
+        if (inBossFight || finalBossDefeated || finalBossVex == null || player == null) {
+            return;
+        }
+        // Pindahkan pemain melewati Fog Gate ke dalam Ruang Kendali Utama
+        player.setX(322.0);
+        player.setY(524.0);
+        player.setVx(0.0);
+        player.setVy(0.0);
+        player.setFacingRight(true);
+
+        if (map4FogGate != null) {
+            map4FogGate.lockForBossFight();
+        }
+        if (vexConsoleBarrier != null) {
+            vexConsoleBarrier.lock();
+        }
+
+        finalBossVex.engage();
+        activeBoss = finalBossVex;
+        inBossFight = true;
+
+        camera.triggerShake(8.0, 0.30);
+        showNotification("PERTARUNGAN PUNCAK: " + finalBossVex.getBossTitle());
+    }
 
     @Override
     public void triggerVictory() {
-        showNotification("TARGET CAPTURED — OPERASI STRATOS-01 SELESAI!");
+        this.victoryRequested = true;
+        showNotification("INTI STRATOS-01 AMAN — OPERASI PROTOCOL: SKYLINE SELESAI!");
     }
 
     @Override
@@ -872,6 +966,14 @@ public class WorldManager implements WorldContext {
     public boolean consumeShopRequest() {
         if (shopRequested) {
             shopRequested = false;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean consumeVictoryRequest() {
+        if (victoryRequested) {
+            victoryRequested = false;
             return true;
         }
         return false;
