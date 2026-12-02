@@ -8,12 +8,12 @@ import java.awt.Color;
 
 public class TechnoArcanist extends PlayableCharacter {
 
-    private static final int BASE_HP = 100;
+    private static final int BASE_HP = 175;
     private static final double BASE_STAMINA = 100.0;
     private static final double BASE_SPEED = 3.9;
-    private static final int BASE_ATK = 16;
+    private static final int BASE_ATK = 17;
 
-    private static final int ENERGY_GAIN_PER_HIT = 10;
+    private static final int ENERGY_GAIN_PER_HIT = 11;
     private static final int BEAM_ENERGY_COST = 50;
     private static final int BASE_BEAM_DAMAGE = 64;
 
@@ -85,7 +85,7 @@ public class TechnoArcanist extends PlayableCharacter {
             double originX = facingRight ? (x + width + 4) : (x - 4);
             double centerY = y + height * 0.44;
             spawnProjectile(Projectile.createChargedBeam(originX, centerY, facingRight, beamDamage));
-            this.vx = facingRight ? -95.0 : 95.0;
+            this.vx = facingRight ? -90.0 : 90.0;
         }
 
         this.attackLockTimer = 0.18;

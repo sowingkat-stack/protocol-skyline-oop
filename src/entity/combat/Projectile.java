@@ -17,7 +17,8 @@ public class Projectile extends Entity {
         BOLT,
         CHARGED_BEAM,
         SHOCKWAVE,
-        SWEEPING_LASER
+        SWEEPING_LASER,
+        MORTAR
     }
 
     private final Type type;
@@ -27,6 +28,7 @@ public class Projectile extends Entity {
     private final int energyGainOnHit;
     private final boolean piercing;
     private final boolean ignorePlatforms;
+    private final double gravity;
 
     private final double maxLife;
     private double lifeTimer;
@@ -41,10 +43,21 @@ public class Projectile extends Entity {
                       double knockbackX, int energyGainOnHit, boolean piercing,
                       boolean ignorePlatforms, double maxLife,
                       Color glowColor, Color coreColor) {
+        this(type, x, y, width, height, vx, vy, 0.0, fromPlayer, damage,
+             knockbackX, energyGainOnHit, piercing, ignorePlatforms, maxLife,
+             glowColor, coreColor);
+    }
+
+    public Projectile(Type type, double x, double y, double width, double height,
+                      double vx, double vy, double gravity, boolean fromPlayer, int damage,
+                      double knockbackX, int energyGainOnHit, boolean piercing,
+                      boolean ignorePlatforms, double maxLife,
+                      Color glowColor, Color coreColor) {
         super(x, y, width, height);
         this.type = type;
         this.vx = vx;
         this.vy = vy;
+        this.gravity = gravity;
         this.facingRight = vx >= 0.0;
         this.fromPlayer = fromPlayer;
         this.damage = damage;
@@ -66,16 +79,16 @@ public class Projectile extends Entity {
         double len = Math.hypot(dirX, dirY);
         double nx = (len > 0.001) ? (dirX / len) : 1.0;
         double ny = (len > 0.001) ? (dirY / len) : 0.0;
-        double speed = 820.0;
-        double kb = Math.abs(nx) < 0.15 ? 0.0 : (nx >= 0 ? 180.0 : -180.0);
+        double speed = 760.0;
+        double kb = Math.abs(nx) < 0.15 ? 0.0 : (nx >= 0 ? 160.0 : -160.0);
 
         boolean mostlyVertical = Math.abs(ny) > Math.abs(nx) * 1.4;
         double bw = mostlyVertical ? 10.0 : (Math.abs(ny) > 0.25 ? 14.0 : 22.0);
         double bh = mostlyVertical ? 22.0 : (Math.abs(ny) > 0.25 ? 14.0 : 8.0);
 
         return new Projectile(
-            Type.BOLT, x, y, bw, bh, nx * speed, ny * speed,
-            true, damage, kb, energyGain, false, false, 0.78,
+            Type.BOLT, x, y, bw, bh, nx * speed, ny * speed, 0.0,
+            true, damage, kb, energyGain, false, false, 0.85,
             new Color(56, 189, 248), new Color(224, 242, 254)
         );
     }
@@ -85,9 +98,9 @@ public class Projectile extends Entity {
         double beamHeight = 26.0;
         double bx = facingRight ? originX : (originX - beamWidth);
         double by = centerY - beamHeight * 0.5;
-        double kb = facingRight ? 360.0 : -360.0;
+        double kb = facingRight ? 320.0 : -320.0;
         Projectile beam = new Projectile(
-            Type.CHARGED_BEAM, bx, by, beamWidth, beamHeight, 0.0, 0.0,
+            Type.CHARGED_BEAM, bx, by, beamWidth, beamHeight, 0.0, 0.0, 0.0,
             true, damage, kb, 0, true, true, 0.28,
             new Color(14, 165, 233), new Color(240, 249, 255)
         );
@@ -101,37 +114,46 @@ public class Projectile extends Entity {
         double bx = centerX - beamWidth * 0.5;
         double by = originY - beamHeight;
         return new Projectile(
-            Type.CHARGED_BEAM, bx, by, beamWidth, beamHeight, 0.0, 0.0,
+            Type.CHARGED_BEAM, bx, by, beamWidth, beamHeight, 0.0, 0.0, 0.0,
             true, damage, 0.0, 0, true, true, 0.28,
             new Color(14, 165, 233), new Color(240, 249, 255)
         );
     }
 
     public static Projectile createEnemyBolt(double x, double y, double vx, double vy, int damage, Color glow) {
-        double kb = vx >= 0 ? 220.0 : -220.0;
+        double kb = vx >= 0 ? 180.0 : -180.0;
         return new Projectile(
-            Type.BOLT, x, y, 16, 8, vx, vy,
-            false, damage, kb, 0, false, false, 2.4,
+            Type.BOLT, x, y, 16, 8, vx, vy, 0.0,
+            false, damage, kb, 0, false, false, 2.8,
             glow, new Color(254, 242, 242)
         );
     }
 
-    public static Projectile createFloorShockwave(double x, double floorY, boolean facingRight, int damage) {
-        double speed = facingRight ? 540.0 : -540.0;
-        double kb = facingRight ? 320.0 : -320.0;
+    public static Projectile createArcingMortar(double x, double y, double vx, double vy, int damage, Color glow) {
+        double kb = vx >= 0 ? 200.0 : -200.0;
         return new Projectile(
-            Type.SHOCKWAVE, x, floorY - 34, 48, 34, speed, 0.0,
-            false, damage, kb, 0, true, true, 1.8,
+            Type.MORTAR, x, y, 18, 18, vx, vy, 860.0,
+            false, damage, kb, 0, false, false, 3.2,
+            glow, new Color(254, 249, 195)
+        );
+    }
+
+    public static Projectile createFloorShockwave(double x, double floorY, boolean facingRight, int damage) {
+        double speed = facingRight ? 380.0 : -380.0;
+        double kb = facingRight ? 260.0 : -260.0;
+        return new Projectile(
+            Type.SHOCKWAVE, x, floorY - 30, 44, 30, speed, 0.0, 0.0,
+            false, damage, kb, 0, true, true, 2.2,
             new Color(239, 68, 68), new Color(254, 202, 202)
         );
     }
 
     public static Projectile createSweepingLaser(double x, double y, double width, double height,
                                                  boolean facingRight, int damage) {
-        double kb = facingRight ? 340.0 : -340.0;
+        double kb = facingRight ? 280.0 : -280.0;
         Projectile laser = new Projectile(
-            Type.SWEEPING_LASER, x, y, width, height, 0.0, 0.0,
-            false, damage, kb, 0, true, true, 0.34,
+            Type.SWEEPING_LASER, x, y, width, height, 0.0, 0.0, 0.0,
+            false, damage, kb, 0, true, true, 0.36,
             new Color(220, 38, 38), new Color(254, 226, 226)
         );
         laser.setFacingRight(facingRight);
@@ -142,6 +164,9 @@ public class Projectile extends Entity {
     public void update(double dt) {
         if (!active) {
             return;
+        }
+        if (gravity != 0.0) {
+            vy += gravity * dt;
         }
         x += vx * dt;
         y += vy * dt;
@@ -156,7 +181,7 @@ public class Projectile extends Entity {
             return;
         }
         if (!ignorePlatforms) {
-            if (x + width < -40 || x > mapWidth + 40 || y + height < -120 || y > 900) {
+            if (x + width < -40 || x > mapWidth + 40 || y + height < -260 || y > 900) {
                 active = false;
                 return;
             }
@@ -240,8 +265,15 @@ public class Projectile extends Entity {
             g2.fillRect(sx, sy, sw, sh);
             g2.setColor(coreColor);
             g2.fillRect(sx + 8, sy + 6, Math.max(6, sw - 16), Math.max(6, sh - 12));
+        } else if (type == Type.MORTAR) {
+            // Bola plasma melambung bergravitasi dengan aura melingkar
+            g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), 110));
+            g2.fillOval(sx - 5, sy - 5, sw + 10, sh + 10);
+            g2.setColor(glowColor);
+            g2.fillOval(sx, sy, sw, sh);
+            g2.setColor(coreColor);
+            g2.fillOval(sx + 4, sy + 4, Math.max(4, sw - 8), Math.max(4, sh - 8));
         } else {
-            // Ekor proyektil mengikuti arah gerak (mendukung tembakan horizontal, diagonal, & vertikal)
             double speed = Math.hypot(vx, vy);
             if (speed > 1.0) {
                 int tx = (int) Math.round(sx - (vx / speed) * 14.0);

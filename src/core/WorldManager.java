@@ -110,6 +110,7 @@ public class WorldManager implements WorldContext {
     private String lastDeathSpStatus = "";
 
     private double portalCooldown = 0.0;
+    private double hitstopTimer = 0.0;
 
     private String notificationText = "";
     private double notificationTimer = 0.0;
@@ -412,6 +413,11 @@ public class WorldManager implements WorldContext {
         }
         updateFloatingTexts(dt);
 
+        if (hitstopTimer > 0.0) {
+            hitstopTimer = Math.max(0.0, hitstopTimer - dt);
+            return;
+        }
+
         currentMap.update(dt);
         if (activeDroppedPoint != null && activeDroppedPoint.getMapId() == currentMap.getMapId()) {
             activeDroppedPoint.updateInteractable(dt);
@@ -546,6 +552,10 @@ public class WorldManager implements WorldContext {
                 if (playerHitbox.intersects(enemy.getBounds()) && enemy.tryMarkPlayerAttackHit(attackId)) {
                     boolean[] critFlag = new boolean[1];
                     int dmg = player.computeMeleeDamageForTarget(enemy, critFlag);
+                    boolean counterBoost = player.consumeCounterBuff();
+                    if (counterBoost) {
+                        dmg = (int) Math.round(dmg * 1.30);
+                    }
                     double kbX = player.isFacingRight() ? kbMag : -kbMag;
 
                     enemy.setLastHitWasSkill(isSkillHit);
@@ -554,11 +564,19 @@ public class WorldManager implements WorldContext {
                         player.addEnergy(engGain);
                     }
 
-                    camera.triggerShake(critFlag[0] ? 5.5 : (isSkillHit ? 4.5 : 3.0), critFlag[0] ? 0.12 : 0.09);
-                    SoundManager.getInstance().play(Sfx.HIT_ENEMY, critFlag[0] ? 1.0f : 0.85f);
-                    String dmgLabel = critFlag[0] ? ("CRIT -" + dmg) : ("-" + dmg);
-                    Color dmgColor = critFlag[0] ? new Color(244, 114, 182) : new Color(248, 250, 252);
-                    spawnFloatingText(enemy.getCenterX() - (critFlag[0] ? 26 : 10), enemy.getY() - 10, dmgLabel, dmgColor, critFlag[0] ? 0.90 : 0.70);
+                    if (critFlag[0] || counterBoost) {
+                        hitstopTimer = Math.max(hitstopTimer, 0.045);
+                    }
+                    camera.triggerShake((critFlag[0] || counterBoost) ? 5.5 : (isSkillHit ? 4.5 : 3.0),
+                        (critFlag[0] || counterBoost) ? 0.12 : 0.09);
+                    SoundManager.getInstance().play(Sfx.HIT_ENEMY, (critFlag[0] || counterBoost) ? 1.0f : 0.85f);
+
+                    String dmgLabel = counterBoost ? ("COUNTER -" + dmg)
+                                    : (critFlag[0] ? ("CRIT -" + dmg) : ("-" + dmg));
+                    Color dmgColor = counterBoost ? new Color(250, 204, 21)
+                                   : (critFlag[0] ? new Color(244, 114, 182) : new Color(248, 250, 252));
+                    spawnFloatingText(enemy.getCenterX() - ((critFlag[0] || counterBoost) ? 30 : 10),
+                        enemy.getY() - 10, dmgLabel, dmgColor, (critFlag[0] || counterBoost) ? 0.95 : 0.70);
                 }
             }
         }
@@ -569,11 +587,17 @@ public class WorldManager implements WorldContext {
                 if (!enemy.isAlive()) continue;
                 Rectangle2D.Double enemyHitbox = enemy.getActiveAttackHitbox();
                 if (enemyHitbox != null && enemyHitbox.intersects(playerBounds)) {
-                    if (!player.isInvincible() && enemy.tryConsumeAttackHitOnPlayer()) {
+                    if (player.isCombatEvading()) {
+                        if (enemy.tryConsumeAttackHitOnPlayer() && player.triggerPerfectDodge()) {
+                            hitstopTimer = Math.max(hitstopTimer, 0.065);
+                            spawnFloatingText(player.getCenterX() - 48, player.getY() - 18,
+                                "PERFECT DODGE! +COUNTER", new Color(45, 212, 191), 1.05);
+                        }
+                    } else if (!player.isInvincible() && enemy.tryConsumeAttackHitOnPlayer()) {
                         int hpBefore = player.getHp();
                         player.takeDamage(enemy.getActiveAttackDamage(), enemy.getActiveAttackKnockback());
                         int actualDmg = hpBefore - player.getHp();
-                        camera.triggerShake(5.8, 0.15);
+                        camera.triggerShake(5.5, 0.14);
                         spawnFloatingText(player.getCenterX() - 10, player.getY() - 10, "-" + actualDmg, new Color(248, 113, 113), 0.75);
                     }
                 }
@@ -596,21 +620,35 @@ public class WorldManager implements WorldContext {
                     if (enemy instanceof FinalBossVex && ((FinalBossVex) enemy).isPhaseTransitioning()) continue;
 
                     if (pb.intersects(enemy.getBounds())) {
+                        boolean counterBoost = player.consumeCounterBuff();
+                        int finalDmg = counterBoost ? (int) Math.round(p.getDamage() * 1.30) : p.getDamage();
                         enemy.setLastHitWasSkill(p.getType() == Projectile.Type.CHARGED_BEAM);
-                        enemy.takeDamage(p.getDamage(), p.getKnockbackX());
+                        enemy.takeDamage(finalDmg, p.getKnockbackX());
                         p.markHit(enemy);
                         if (p.getEnergyGainOnHit() > 0) {
                             player.addEnergy(p.getEnergyGainOnHit());
                         }
+                        if (counterBoost) {
+                            hitstopTimer = Math.max(hitstopTimer, 0.040);
+                        }
                         camera.triggerShake(p.getType() == Projectile.Type.CHARGED_BEAM ? 5.0 : 2.5, 0.08);
-                        SoundManager.getInstance().play(Sfx.HIT_ENEMY, 0.78f);
-                        spawnFloatingText(enemy.getCenterX() - 10, enemy.getY() - 8, "-" + p.getDamage(), new Color(125, 211, 252), 0.70);
+                        SoundManager.getInstance().play(Sfx.HIT_ENEMY, counterBoost ? 0.98f : 0.78f);
+                        String txt = counterBoost ? ("COUNTER -" + finalDmg) : ("-" + finalDmg);
+                        Color col = counterBoost ? new Color(250, 204, 21) : new Color(125, 211, 252);
+                        spawnFloatingText(enemy.getCenterX() - (counterBoost ? 30 : 10), enemy.getY() - 8, txt, col, counterBoost ? 0.95 : 0.70);
                         if (!p.isActive()) break;
                     }
                 }
             } else if (p.isActive() && !p.isFromPlayer() && player.isAlive()
                     && !p.hasHit(player) && p.getBounds().intersects(player.getBounds())) {
-                if (!player.isInvincible()) {
+                if (player.isCombatEvading()) {
+                    p.markHit(player);
+                    if (player.triggerPerfectDodge()) {
+                        hitstopTimer = Math.max(hitstopTimer, 0.065);
+                        spawnFloatingText(player.getCenterX() - 48, player.getY() - 18,
+                            "PERFECT DODGE! +COUNTER", new Color(45, 212, 191), 1.05);
+                    }
+                } else if (!player.isInvincible()) {
                     int hpBefore = player.getHp();
                     player.takeDamage(p.getDamage(), p.getKnockbackX());
                     p.markHit(player);

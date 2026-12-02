@@ -12,7 +12,11 @@ import java.util.List;
 
 /**
  * Mini-Boss 2 (Sektor 3): VALKYRIE-07 // AERIAL INTERCEPTOR
- * 3 Pola Serangan Soulslike: Plasma Fan Barrage, Crimson Dive Strike, dan Skyline Cross-Slash.
+ * 4 Pola Serangan Taktis:
+ * 1) Twin-Wave Fan Barrage (gelombang peluru lambat bertahap)
+ * 2) Crimson Dive Strike + Ground Ripple (mendarat lalu recovery panjang 1,25 dtk)
+ * 3) Skyline Cross-Slash (menyapu rendah + menjatuhkan bom plasma lambat)
+ * 4) Orbital Lock-On Sequence (3 tembakan terbidik berirama)
  */
 public class ValkyrieBoss extends Boss {
 
@@ -20,7 +24,8 @@ public class ValkyrieBoss extends Boss {
         NONE,
         FAN_BARRAGE,
         DIVE_STRIKE,
-        CROSS_SLASH
+        CROSS_SLASH,
+        ORBITAL_LOCK
     }
 
     private final double floorY;
@@ -34,17 +39,18 @@ public class ValkyrieBoss extends Boss {
     private double diveTargetX;
     private double diveTargetY;
     private boolean landedFromDive = false;
-    private double swoopBoltTimer = 0.0;
+    private double subActionTimer = 0.0;
+    private int subActionCount = 0;
 
     public ValkyrieBoss(double x, double floorY, double arenaMinX, double arenaMaxX, double triggerX) {
         super(
             "VALKYRIE-07  //  AERIAL INTERCEPTOR",
-            x, floorY - 150.0, 48.0, 64.0,
-            400, 240,
+            x, floorY - 145.0, 48.0, 64.0,
+            480, 240,
             arenaMinX, arenaMaxX, triggerX
         );
         this.floorY = floorY;
-        this.hoverBaseY = floorY - 145.0; // Ketinggian taktis: ancaman udara yang tetap terjangkau Double Jump & Anti-Air
+        this.hoverBaseY = floorY - 140.0;
     }
 
     @Override
@@ -55,7 +61,8 @@ public class ValkyrieBoss extends Boss {
         currentPattern = AttackPattern.NONE;
         patternCounter = 0;
         landedFromDive = false;
-        swoopBoltTimer = 0.0;
+        subActionTimer = 0.0;
+        subActionCount = 0;
     }
 
     @Override
@@ -64,34 +71,33 @@ public class ValkyrieBoss extends Boss {
             return;
         }
         updateCommonTimers(dt);
-        hoverPhase += dt * 4.5;
+        hoverPhase += dt * 4.2;
 
         if (!engaged) {
             y = hoverBaseY + Math.sin(hoverPhase) * 8.0;
             return;
         }
 
-        double speedScale = (getPhase() == 2) ? 0.85 : 1.0;
+        double speedScale = (getPhase() == 2) ? 0.90 : 1.0;
         double dx = player.getCenterX() - getCenterX();
         double dy = player.getCenterY() - getCenterY();
         double dist = Math.max(1.0, Math.hypot(dx, dy));
 
         switch (aiState) {
             case PATROL:
-                enterState(AIState.CHASE, 0.75);
+                enterState(AIState.CHASE, 0.85);
                 break;
 
             case CHASE:
                 facingRight = dx >= 0.0;
-                // Melayang ke jarak taktis di atas/samping pemain
-                double preferredX = player.getCenterX() + (facingRight ? -210.0 : 210.0);
+                double preferredX = player.getCenterX() + (facingRight ? -215.0 : 215.0);
                 preferredX = Math.max(arenaMinX + 40, Math.min(arenaMaxX - width - 40, preferredX));
                 double moveX = preferredX - x;
-                vx = Math.max(-240.0, Math.min(240.0, moveX * 3.0));
+                vx = Math.max(-210.0, Math.min(210.0, moveX * 2.8));
                 x += vx * dt;
 
                 double targetHoverY = hoverBaseY + Math.sin(hoverPhase) * 10.0;
-                y += (targetHoverY - y) * Math.min(1.0, dt * 4.8);
+                y += (targetHoverY - y) * Math.min(1.0, dt * 4.4);
 
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
@@ -101,26 +107,25 @@ public class ValkyrieBoss extends Boss {
 
             case TELEGRAPH:
                 vx *= 0.80;
-                if (currentPattern == AttackPattern.FAN_BARRAGE) {
-                    if (stateTimer > 0.22) {
+                if (currentPattern == AttackPattern.FAN_BARRAGE || currentPattern == AttackPattern.ORBITAL_LOCK) {
+                    if (stateTimer > 0.28) {
                         facingRight = dx >= 0.0;
                         aimDirX = dx / dist;
                         aimDirY = dy / dist;
                     }
                     y += (hoverBaseY - y) * Math.min(1.0, dt * 4.0);
                 } else if (currentPattern == AttackPattern.DIVE_STRIKE) {
-                    // Naik sedikit saat mengunci target lantai
-                    double apexY = floorY - 235.0;
+                    double apexY = floorY - 230.0;
                     y += (apexY - y) * Math.min(1.0, dt * 5.0);
-                    if (stateTimer > 0.24) {
+                    if (stateTimer > 0.30) {
                         facingRight = dx >= 0.0;
                         diveTargetX = Math.max(arenaMinX + 20, Math.min(arenaMaxX - width - 20, player.getX()));
                         diveTargetY = floorY - height;
                     }
                 } else if (currentPattern == AttackPattern.CROSS_SLASH) {
                     facingRight = dx >= 0.0;
-                    double swoopY = floorY - height - 18.0;
-                    y += (swoopY - y) * Math.min(1.0, dt * 7.0);
+                    double swoopY = floorY - height - 20.0;
+                    y += (swoopY - y) * Math.min(1.0, dt * 6.5);
                 }
 
                 stateTimer -= dt;
@@ -131,12 +136,12 @@ public class ValkyrieBoss extends Boss {
 
             case ATTACK:
                 stateTimer -= dt;
-                updatePatternAttack(dt);
+                updatePatternAttack(dt, player);
                 if (stateTimer <= 0.0) {
                     vx = 0.0;
                     vy = 0.0;
-                    double recTime = (currentPattern == AttackPattern.DIVE_STRIKE ? 0.98
-                                   : (currentPattern == AttackPattern.CROSS_SLASH ? 0.80 : 0.68)) * speedScale;
+                    double recTime = (currentPattern == AttackPattern.DIVE_STRIKE ? 1.25
+                                   : (currentPattern == AttackPattern.CROSS_SLASH ? 0.98 : 0.90)) * speedScale;
                     enterState(AIState.RECOVERY, recTime);
                 }
                 break;
@@ -144,7 +149,6 @@ public class ValkyrieBoss extends Boss {
             case RECOVERY:
                 vx *= 0.80;
                 if (landedFromDive) {
-                    // Tetap di lantai selama Dive Strike recovery -> jendela punish emas untuk semua unit!
                     y = floorY - height;
                 } else {
                     y += (hoverBaseY - y) * Math.min(1.0, dt * 3.0);
@@ -153,7 +157,7 @@ public class ValkyrieBoss extends Boss {
                 if (stateTimer <= 0.0) {
                     landedFromDive = false;
                     currentPattern = AttackPattern.NONE;
-                    enterState(AIState.CHASE, 0.72 * speedScale);
+                    enterState(AIState.CHASE, 0.85 * speedScale);
                 }
                 break;
         }
@@ -165,22 +169,27 @@ public class ValkyrieBoss extends Boss {
     }
 
     private void chooseNextPattern(PlayableCharacter player, double dx, double dy, double dist, double speedScale) {
-        int cycle = patternCounter % 3;
+        int cycle = patternCounter % 4;
         patternCounter++;
 
         if (cycle == 0) {
             currentPattern = AttackPattern.FAN_BARRAGE;
             aimDirX = dx / dist;
             aimDirY = dy / dist;
-            enterState(AIState.TELEGRAPH, 0.56 * speedScale);
+            enterState(AIState.TELEGRAPH, 0.68 * speedScale);
         } else if (cycle == 1) {
             currentPattern = AttackPattern.DIVE_STRIKE;
             diveTargetX = Math.max(arenaMinX + 20, Math.min(arenaMaxX - width - 20, player.getX()));
             diveTargetY = floorY - height;
-            enterState(AIState.TELEGRAPH, 0.64 * speedScale);
+            enterState(AIState.TELEGRAPH, 0.76 * speedScale);
+        } else if (cycle == 2) {
+            currentPattern = AttackPattern.ORBITAL_LOCK;
+            aimDirX = dx / dist;
+            aimDirY = dy / dist;
+            enterState(AIState.TELEGRAPH, 0.66 * speedScale);
         } else {
             currentPattern = AttackPattern.CROSS_SLASH;
-            enterState(AIState.TELEGRAPH, 0.52 * speedScale);
+            enterState(AIState.TELEGRAPH, 0.66 * speedScale);
         }
     }
 
@@ -190,52 +199,86 @@ public class ValkyrieBoss extends Boss {
 
         switch (currentPattern) {
             case FAN_BARRAGE:
-                // Tembak 3 proyektil plasma menyebar (sudut -18, 0, +18 derajat)
-                double baseAngle = Math.atan2(aimDirY, aimDirX);
-                double[] offsets = { -0.30, 0.0, 0.30 };
-                double boltSpeed = 460.0;
-                for (double off : offsets) {
-                    double a = baseAngle + off;
-                    spawnProjectile(Projectile.createEnemyBolt(
-                        getCenterX() - 8, getCenterY() - 4,
-                        Math.cos(a) * boltSpeed, Math.sin(a) * boltSpeed,
-                        16, new Color(192, 132, 252)
-                    ));
+                fireFanWave(new double[] { -0.32, 0.0, 0.32 }, 360.0);
+                if (getPhase() == 2) {
+                    subActionCount = 1;
+                    subActionTimer = 0.38;
+                    enterState(AIState.ATTACK, 0.48);
+                } else {
+                    subActionCount = 0;
+                    enterState(AIState.ATTACK, 0.18);
                 }
-                enterState(AIState.ATTACK, 0.16);
                 break;
 
             case DIVE_STRIKE:
                 double ddx = diveTargetX - x;
                 double ddy = diveTargetY - y;
                 double dlen = Math.max(1.0, Math.hypot(ddx, ddy));
-                double diveSpeed = 710.0;
+                double diveSpeed = 610.0;
                 vx = (ddx / dlen) * diveSpeed;
                 vy = (ddy / dlen) * diveSpeed;
-                activeAttackDamage = 26;
-                activeAttackKnockback = (vx >= 0 ? 340.0 : -340.0);
-                enterState(AIState.ATTACK, 0.55);
+                activeAttackDamage = 18;
+                activeAttackKnockback = (vx >= 0 ? 290.0 : -290.0);
+                enterState(AIState.ATTACK, 0.64);
                 break;
 
             case CROSS_SLASH:
-                vx = facingRight ? 660.0 : -660.0;
+                vx = facingRight ? 540.0 : -540.0;
                 vy = 0.0;
-                swoopBoltTimer = 0.14;
-                activeAttackDamage = 24;
-                activeAttackKnockback = facingRight ? 320.0 : -320.0;
-                enterState(AIState.ATTACK, 0.44);
+                subActionTimer = 0.16;
+                activeAttackDamage = 15;
+                activeAttackKnockback = facingRight ? 270.0 : -270.0;
+                enterState(AIState.ATTACK, 0.54);
                 requestCameraShake(4.0, 0.14);
                 break;
 
+            case ORBITAL_LOCK:
+                subActionCount = 3;
+                subActionTimer = 0.0;
+                enterState(AIState.ATTACK, 0.72);
+                break;
+
             default:
-                enterState(AIState.RECOVERY, 0.5);
+                enterState(AIState.RECOVERY, 0.8);
                 break;
         }
         syncAttackHitbox();
     }
 
-    private void updatePatternAttack(double dt) {
-        if (currentPattern == AttackPattern.DIVE_STRIKE) {
+    private void fireFanWave(double[] offsets, double speed) {
+        double baseAngle = Math.atan2(aimDirY, aimDirX);
+        for (double off : offsets) {
+            double a = baseAngle + off;
+            spawnProjectile(Projectile.createEnemyBolt(
+                getCenterX() - 8, getCenterY() - 4,
+                Math.cos(a) * speed, Math.sin(a) * speed,
+                12, new Color(192, 132, 252)
+            ));
+        }
+    }
+
+    private void updatePatternAttack(double dt, PlayableCharacter player) {
+        if (currentPattern == AttackPattern.FAN_BARRAGE && subActionCount > 0) {
+            subActionTimer -= dt;
+            if (subActionTimer <= 0.0) {
+                subActionCount--;
+                fireFanWave(new double[] { -0.16, 0.16 }, 350.0);
+            }
+        } else if (currentPattern == AttackPattern.ORBITAL_LOCK && subActionCount > 0) {
+            subActionTimer -= dt;
+            if (subActionTimer <= 0.0) {
+                double dx = player.getCenterX() - getCenterX();
+                double dy = player.getCenterY() - getCenterY();
+                double len = Math.max(1.0, Math.hypot(dx, dy));
+                spawnProjectile(Projectile.createEnemyBolt(
+                    getCenterX() - 8, getCenterY() - 4,
+                    (dx / len) * 390.0, (dy / len) * 390.0,
+                    12, new Color(244, 114, 182)
+                ));
+                subActionCount--;
+                subActionTimer = 0.24;
+            }
+        } else if (currentPattern == AttackPattern.DIVE_STRIKE) {
             x += vx * dt;
             y += vy * dt;
             if (y >= floorY - height) {
@@ -244,16 +287,18 @@ public class ValkyrieBoss extends Boss {
                 vy = 0.0;
                 landedFromDive = true;
                 stateTimer = 0.0;
-                requestCameraShake(7.5, 0.22);
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 13));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 13));
+                requestCameraShake(7.0, 0.20);
             }
         } else if (currentPattern == AttackPattern.CROSS_SLASH) {
             x += vx * dt;
-            swoopBoltTimer -= dt;
-            if (swoopBoltTimer <= 0.0) {
-                swoopBoltTimer = 0.18;
+            subActionTimer -= dt;
+            if (subActionTimer <= 0.0) {
+                subActionTimer = 0.22;
                 spawnProjectile(Projectile.createEnemyBolt(
                     getCenterX() - 8, y + height - 16,
-                    0.0, 320.0, 16, new Color(244, 114, 182)
+                    0.0, 220.0, 12, new Color(244, 114, 182)
                 ));
             }
             if ((facingRight && x + width >= arenaMaxX - 6) || (!facingRight && x <= arenaMinX + 6)) {
@@ -264,7 +309,7 @@ public class ValkyrieBoss extends Boss {
 
     private void syncAttackHitbox() {
         if (currentPattern == AttackPattern.DIVE_STRIKE || currentPattern == AttackPattern.CROSS_SLASH) {
-            activeAttackHitbox = new Rectangle2D.Double(x - 10, y - 4, width + 20, height + 8);
+            activeAttackHitbox = new Rectangle2D.Double(x - 8, y - 2, width + 16, height + 4);
         } else {
             activeAttackHitbox = null;
         }
@@ -291,7 +336,6 @@ public class ValkyrieBoss extends Boss {
         int cy = sy + sh / 2;
         boolean overdrive = (getPhase() == 2);
 
-        // Visual Telegraph per pola serangan
         if (aiState == AIState.TELEGRAPH) {
             if (currentPattern == AttackPattern.DIVE_STRIKE) {
                 int tx = camera.worldToScreenX(diveTargetX + width * 0.5);
@@ -303,10 +347,14 @@ public class ValkyrieBoss extends Boss {
             } else if (currentPattern == AttackPattern.FAN_BARRAGE) {
                 double baseAngle = Math.atan2(aimDirY, aimDirX);
                 g2.setColor(new Color(250, 204, 21, 155));
-                for (double off : new double[] { -0.30, 0.0, 0.30 }) {
+                for (double off : new double[] { -0.32, 0.0, 0.32 }) {
                     double a = baseAngle + off;
                     g2.drawLine(cx, cy, (int) (cx + Math.cos(a) * 240), (int) (cy + Math.sin(a) * 240));
                 }
+            } else if (currentPattern == AttackPattern.ORBITAL_LOCK) {
+                g2.setColor(new Color(244, 114, 182, 180));
+                g2.drawOval(cx - 26, cy - 26, 52, 52);
+                g2.drawLine(cx, cy, (int) (cx + aimDirX * 260), (int) (cy + aimDirY * 260));
             } else if (currentPattern == AttackPattern.CROSS_SLASH) {
                 g2.setColor(new Color(244, 114, 182, 130));
                 int lx = facingRight ? (sx + sw) : (sx - 280);
@@ -314,7 +362,6 @@ public class ValkyrieBoss extends Boss {
             }
         }
 
-        // Sayap energi cyber-valkyrie
         Color wingColor = !engaged ? new Color(100, 116, 139, 130)
                         : (overdrive ? new Color(244, 63, 94, 190) : new Color(192, 132, 252, 185));
         int wingFlap = (int) Math.round(Math.sin(hoverPhase * 1.6) * 5.0);
@@ -324,7 +371,6 @@ public class ValkyrieBoss extends Boss {
         g2.fillRect(sx + sw, sy + 10 + wingFlap, 22, 12);
         g2.fillRect(sx + sw, sy + 24 + wingFlap, 14, 8);
 
-        // Siluet tubuh ramping VALKYRIE-07
         Color armor = !engaged ? new Color(55, 48, 72)
                     : (aiState == AIState.RECOVERY ? new Color(76, 48, 92) : new Color(107, 33, 168));
         g2.setColor(new Color(20, 16, 34));
@@ -336,14 +382,12 @@ public class ValkyrieBoss extends Boss {
         g2.setColor(new Color(244, 114, 182));
         g2.fillRect(sx + sw / 2 - 4, sy + 24, 8, 16);
 
-        // Helm & Visor
         g2.setColor(new Color(38, 22, 58));
         g2.fillRect(sx + 10, sy, sw - 20, 16);
         g2.setColor(aiState == AIState.TELEGRAPH ? new Color(250, 204, 21) : new Color(244, 114, 182));
         int visorX = facingRight ? (sx + sw - 22) : (sx + 12);
         g2.fillRect(visorX, sy + 5, 10, 5);
 
-        // Aura bilah aktif saat Dive / Cross-Slash
         if (aiState == AIState.ATTACK && activeAttackHitbox != null) {
             int ax = camera.worldToScreenX(activeAttackHitbox.x);
             int ay = camera.worldToScreenY(activeAttackHitbox.y);
@@ -355,7 +399,6 @@ public class ValkyrieBoss extends Boss {
             g2.drawRect(ax, ay, aw - 1, ah - 1);
         }
 
-        // White Hit-Flash modern
         if (hitFlashTimer > 0.0) {
             int alpha = (int) Math.round(235 * (hitFlashTimer / HIT_FLASH_DURATION));
             g2.setColor(new Color(255, 255, 255, Math.max(0, Math.min(255, alpha))));

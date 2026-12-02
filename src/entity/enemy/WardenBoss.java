@@ -6,37 +6,46 @@ import entity.player.PlayableCharacter;
 import world.Platform;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
 
 /**
  * Mini-Boss 1 (Sektor 2): WARDEN-02 // HEAVY AEGIS UNIT
- * 3 Pola Serangan Soulslike: Plasma Cleave, Seismic Slam (Shockwave), dan Aegis Bull Charge.
+ * 4 Pola Serangan Taktis (damage lebih rendah, pola lebih bervariasi & terbaca):
+ * 1) Double Plasma Cleave (2 ayunan berirama)
+ * 2) Seismic Slam (+ gelombang susulan di Fase 2)
+ * 3) Aegis Bull Charge (pusing 1,35 dtk bila menabrak dinding arena!)
+ * 4) Mortar Arc Barrage (3 bola plasma melambung bergravitasi)
  */
 public class WardenBoss extends Boss {
 
     private enum AttackPattern {
         NONE,
-        PLASMA_CLEAVE,
+        DOUBLE_CLEAVE,
         SEISMIC_SLAM,
-        BULL_CHARGE
+        BULL_CHARGE,
+        MORTAR_BARRAGE
     }
 
     private final double floorY;
     private AttackPattern currentPattern = AttackPattern.NONE;
     private int patternCounter = 0;
-    private boolean slamShockwaveFired = false;
+    private int comboStep = 0;
+    private boolean wallStunned = false;
+    private boolean secondShockwavePending = false;
+    private double secondShockwaveTimer = 0.0;
     private double idlePulse = 0.0;
 
-    private static final double CHASE_SPEED = 148.0;
-    private static final double CHARGE_SPEED = 610.0;
+    private static final double CHASE_SPEED = 128.0;
+    private static final double CHARGE_SPEED = 510.0;
 
     public WardenBoss(double x, double floorY, double arenaMinX, double arenaMaxX, double triggerX) {
         super(
             "WARDEN-02  //  HEAVY AEGIS UNIT",
             x, floorY - 86.0, 64.0, 86.0,
-            380, 180,
+            460, 180,
             arenaMinX, arenaMaxX, triggerX
         );
         this.floorY = floorY;
@@ -49,7 +58,10 @@ public class WardenBoss extends Boss {
     protected void onBossReset() {
         currentPattern = AttackPattern.NONE;
         patternCounter = 0;
-        slamShockwaveFired = false;
+        comboStep = 0;
+        wallStunned = false;
+        secondShockwavePending = false;
+        secondShockwaveTimer = 0.0;
     }
 
     @Override
@@ -67,44 +79,62 @@ public class WardenBoss extends Boss {
             return;
         }
 
-        double speedScale = (getPhase() == 2) ? 0.84 : 1.0;
+        // Gelombang kejut susulan khusus Fase 2 saat Seismic Slam
+        if (secondShockwavePending) {
+            secondShockwaveTimer -= dt;
+            if (secondShockwaveTimer <= 0.0) {
+                secondShockwavePending = false;
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 15));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 15));
+                requestCameraShake(5.5, 0.16);
+            }
+        }
+
+        double speedScale = (getPhase() == 2) ? 0.90 : 1.0;
         double dx = player.getCenterX() - getCenterX();
         double absDx = Math.abs(dx);
 
         switch (aiState) {
             case PATROL:
-                enterState(AIState.CHASE, 0.0);
+                enterState(AIState.CHASE, 0.45);
                 break;
 
             case CHASE:
                 facingRight = dx >= 0.0;
-                if (absDx <= 118.0) {
+                stateTimer = Math.max(0.0, stateTimer - dt);
+
+                if (absDx <= 125.0) {
                     vx = 0.0;
-                    // Di jarak dekat: dominan Cleave, sesekali Seismic Slam
+                    comboStep = 0;
                     currentPattern = (patternCounter % 3 == 2)
                         ? AttackPattern.SEISMIC_SLAM
-                        : AttackPattern.PLASMA_CLEAVE;
+                        : AttackPattern.DOUBLE_CLEAVE;
                     patternCounter++;
-                    double teleTime = (currentPattern == AttackPattern.SEISMIC_SLAM ? 0.70 : 0.62) * speedScale;
-                    enterState(AIState.TELEGRAPH, teleTime);
-                } else if (absDx <= 430.0 && stateTimer <= 0.0) {
+                    double tele = (currentPattern == AttackPattern.SEISMIC_SLAM ? 0.80 : 0.72) * speedScale;
+                    enterState(AIState.TELEGRAPH, tele);
+                } else if (absDx <= 500.0 && stateTimer <= 0.0) {
                     vx = 0.0;
-                    // Di jarak menengah/jauh: bergantian Bull Charge & Seismic Slam
-                    currentPattern = (patternCounter % 2 == 0)
-                        ? AttackPattern.BULL_CHARGE
-                        : AttackPattern.SEISMIC_SLAM;
+                    comboStep = 0;
+                    int pick = patternCounter % 3;
                     patternCounter++;
-                    double teleTime = (currentPattern == AttackPattern.BULL_CHARGE ? 0.68 : 0.70) * speedScale;
-                    enterState(AIState.TELEGRAPH, teleTime);
+                    if (pick == 0) {
+                        currentPattern = AttackPattern.BULL_CHARGE;
+                        enterState(AIState.TELEGRAPH, 0.78 * speedScale);
+                    } else if (pick == 1) {
+                        currentPattern = AttackPattern.MORTAR_BARRAGE;
+                        enterState(AIState.TELEGRAPH, 0.70 * speedScale);
+                    } else {
+                        currentPattern = AttackPattern.SEISMIC_SLAM;
+                        enterState(AIState.TELEGRAPH, 0.80 * speedScale);
+                    }
                 } else {
                     vx = facingRight ? CHASE_SPEED : -CHASE_SPEED;
-                    stateTimer = Math.max(0.0, stateTimer - dt);
                 }
                 break;
 
             case TELEGRAPH:
-                vx *= 0.75;
-                if (currentPattern == AttackPattern.SEISMIC_SLAM && stateTimer > 0.35) {
+                vx *= 0.76;
+                if (currentPattern == AttackPattern.SEISMIC_SLAM && stateTimer > 0.42) {
                     facingRight = dx >= 0.0;
                 }
                 stateTimer -= dt;
@@ -117,10 +147,25 @@ public class WardenBoss extends Boss {
                 stateTimer -= dt;
                 updatePatternAttack(dt);
                 if (stateTimer <= 0.0) {
-                    vx = 0.0;
-                    double rec = (currentPattern == AttackPattern.BULL_CHARGE ? 0.92
-                               : (currentPattern == AttackPattern.SEISMIC_SLAM ? 0.86 : 0.74)) * speedScale;
-                    enterState(AIState.RECOVERY, rec);
+                    if (currentPattern == AttackPattern.DOUBLE_CLEAVE && comboStep == 0) {
+                        // Lanjut ke ayunan kedua (arah terkunci supaya bisa di-dodge ke belakang!)
+                        comboStep = 1;
+                        vx = 0.0;
+                        enterState(AIState.TELEGRAPH, 0.36 * speedScale);
+                    } else {
+                        vx = 0.0;
+                        double rec;
+                        if (wallStunned) {
+                            rec = 1.40;
+                        } else if (currentPattern == AttackPattern.BULL_CHARGE) {
+                            rec = 1.10 * speedScale;
+                        } else if (currentPattern == AttackPattern.SEISMIC_SLAM) {
+                            rec = 1.08 * speedScale;
+                        } else {
+                            rec = 1.00 * speedScale;
+                        }
+                        enterState(AIState.RECOVERY, rec);
+                    }
                 }
                 break;
 
@@ -128,9 +173,9 @@ public class WardenBoss extends Boss {
                 vx *= 0.78;
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
+                    wallStunned = false;
                     currentPattern = AttackPattern.NONE;
-                    // Jeda singkat 0.35s di CHASE sebelum boleh memicu ranged/charge lagi
-                    enterState(AIState.CHASE, 0.35);
+                    enterState(AIState.CHASE, 0.55);
                 }
                 break;
         }
@@ -144,66 +189,94 @@ public class WardenBoss extends Boss {
 
     private void beginPatternAttack() {
         playerHitThisAttack = false;
-        slamShockwaveFired = false;
+        wallStunned = false;
 
         switch (currentPattern) {
-            case PLASMA_CLEAVE:
-                vx = facingRight ? 240.0 : -240.0;
-                activeAttackDamage = 26;
-                activeAttackKnockback = facingRight ? 340.0 : -340.0;
-                enterState(AIState.ATTACK, 0.22);
+            case DOUBLE_CLEAVE:
+                if (comboStep == 0) {
+                    vx = facingRight ? 185.0 : -185.0;
+                    activeAttackDamage = 15;
+                    activeAttackKnockback = facingRight ? 260.0 : -260.0;
+                    enterState(AIState.ATTACK, 0.20);
+                } else {
+                    vx = facingRight ? 260.0 : -260.0;
+                    activeAttackDamage = 19;
+                    activeAttackKnockback = facingRight ? 340.0 : -340.0;
+                    enterState(AIState.ATTACK, 0.22);
+                }
                 requestCameraShake(4.0, 0.12);
                 break;
 
             case SEISMIC_SLAM:
                 vx = 0.0;
-                activeAttackDamage = 24;
-                activeAttackKnockback = facingRight ? 310.0 : -310.0;
+                activeAttackDamage = 18;
+                activeAttackKnockback = facingRight ? 280.0 : -280.0;
                 enterState(AIState.ATTACK, 0.24);
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 22));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 22));
-                slamShockwaveFired = true;
-                requestCameraShake(8.0, 0.24);
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 16));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 16));
+                if (getPhase() == 2) {
+                    secondShockwavePending = true;
+                    secondShockwaveTimer = 0.52;
+                }
+                requestCameraShake(7.5, 0.24);
                 break;
 
             case BULL_CHARGE:
                 vx = facingRight ? CHARGE_SPEED : -CHARGE_SPEED;
-                activeAttackDamage = 25;
-                activeAttackKnockback = facingRight ? 370.0 : -370.0;
-                enterState(AIState.ATTACK, 0.46);
+                activeAttackDamage = 20;
+                activeAttackKnockback = facingRight ? 340.0 : -340.0;
+                enterState(AIState.ATTACK, 0.56);
                 requestCameraShake(4.5, 0.16);
                 break;
 
+            case MORTAR_BARRAGE: {
+                vx = 0.0;
+                double dir = facingRight ? 1.0 : -1.0;
+                double[] vxSpeeds = { 160.0 * dir, 290.0 * dir, 420.0 * dir };
+                double[] vySpeeds = { -510.0, -560.0, -520.0 };
+                for (int i = 0; i < 3; i++) {
+                    spawnProjectile(Projectile.createArcingMortar(
+                        getCenterX() - 9, y + 14,
+                        vxSpeeds[i], vySpeeds[i], 14, new Color(251, 146, 60)
+                    ));
+                }
+                enterState(AIState.ATTACK, 0.20);
+                requestCameraShake(4.0, 0.12);
+                break;
+            }
+
             default:
-                enterState(AIState.RECOVERY, 0.5);
+                enterState(AIState.RECOVERY, 0.8);
                 break;
         }
         syncAttackHitbox();
     }
 
     private void updatePatternAttack(double dt) {
-        if (currentPattern == AttackPattern.PLASMA_CLEAVE) {
+        if (currentPattern == AttackPattern.DOUBLE_CLEAVE) {
             vx *= Math.pow(0.08, dt);
         } else if (currentPattern == AttackPattern.BULL_CHARGE) {
             vx = facingRight ? CHARGE_SPEED : -CHARGE_SPEED;
-            // Berhenti jika menabrak ujung arena
             if ((facingRight && x + width >= arenaMaxX - 4) || (!facingRight && x <= arenaMinX + 4)) {
+                wallStunned = true;
                 stateTimer = 0.0;
-                requestCameraShake(6.5, 0.18);
+                requestCameraShake(8.0, 0.24);
             }
         }
     }
 
     private void syncAttackHitbox() {
-        if (currentPattern == AttackPattern.PLASMA_CLEAVE) {
-            double rw = 86.0;
-            double rh = 64.0;
+        if (currentPattern == AttackPattern.DOUBLE_CLEAVE) {
+            double rw = comboStep == 1 ? 94.0 : 82.0;
+            double rh = 62.0;
             double hx = facingRight ? (x + width - 8) : (x - rw + 8);
-            activeAttackHitbox = new Rectangle2D.Double(hx, y + 10, rw, rh);
+            activeAttackHitbox = new Rectangle2D.Double(hx, y + 12, rw, rh);
         } else if (currentPattern == AttackPattern.SEISMIC_SLAM) {
-            activeAttackHitbox = new Rectangle2D.Double(x - 36, y + height - 44, width + 72, 44);
+            activeAttackHitbox = new Rectangle2D.Double(x - 36, y + height - 42, width + 72, 42);
         } else if (currentPattern == AttackPattern.BULL_CHARGE) {
-            activeAttackHitbox = new Rectangle2D.Double(x - 6, y + 18, width + 12, height - 18);
+            activeAttackHitbox = new Rectangle2D.Double(x - 6, y + 20, width + 12, height - 20);
+        } else {
+            activeAttackHitbox = null;
         }
     }
 
@@ -230,34 +303,36 @@ public class WardenBoss extends Boss {
         int sh = (int) Math.round(height);
         boolean overdrive = (getPhase() == 2);
 
-        // Telegraph visual khusus per pola serangan
         if (aiState == AIState.TELEGRAPH) {
             if (currentPattern == AttackPattern.BULL_CHARGE) {
                 g2.setColor(new Color(239, 68, 68, 120));
-                int lx = facingRight ? (sx + sw) : (sx - 260);
-                g2.fillRect(lx, sy + sh / 2 - 4, 260, 8);
+                int lx = facingRight ? (sx + sw) : (sx - 280);
+                g2.fillRect(lx, sy + sh / 2 - 4, 280, 8);
                 g2.setColor(new Color(250, 204, 21));
-                g2.drawRect(lx, sy + sh / 2 - 4, 260, 8);
+                g2.drawRect(lx, sy + sh / 2 - 4, 280, 8);
             } else if (currentPattern == AttackPattern.SEISMIC_SLAM) {
                 g2.setColor(new Color(239, 68, 68, 130));
                 g2.fillRect(sx - 56, sy + sh - 8, sw + 112, 8);
                 g2.setColor(new Color(250, 204, 21));
                 g2.fillRect(sx - 36, sy + sh - 12, sw + 72, 4);
-            } else if (currentPattern == AttackPattern.PLASMA_CLEAVE) {
-                g2.setColor(new Color(250, 204, 21));
+            } else if (currentPattern == AttackPattern.DOUBLE_CLEAVE) {
+                g2.setColor(comboStep == 1 ? new Color(249, 115, 22) : new Color(250, 204, 21));
                 int wx = facingRight ? (sx - 8) : (sx + sw - 6);
                 g2.fillRect(wx, sy - 22, 14, 48);
                 g2.setColor(new Color(254, 249, 195));
                 g2.fillRect(wx + 4, sy - 18, 6, 40);
+            } else if (currentPattern == AttackPattern.MORTAR_BARRAGE) {
+                g2.setColor(new Color(251, 146, 60, 170));
+                g2.drawOval(sx + sw / 2 - 22, sy - 26, 44, 24);
+                g2.setColor(new Color(254, 249, 195));
+                g2.fillOval(sx + sw / 2 - 6, sy - 18, 12, 12);
             }
         }
 
-        // Kaki baja berat
         g2.setColor(new Color(18, 22, 34));
         g2.fillRect(sx + 6, sy + sh - 20, 18, 20);
         g2.fillRect(sx + sw - 24, sy + sh - 20, 18, 20);
 
-        // Badan armor besar WARDEN-02
         Color armorMain = !engaged ? new Color(51, 58, 74)
                         : (aiState == AIState.RECOVERY ? new Color(82, 44, 58)
                         : (overdrive ? new Color(153, 27, 27) : new Color(120, 32, 42)));
@@ -266,12 +341,10 @@ public class WardenBoss extends Boss {
         g2.setColor(new Color(24, 18, 28));
         g2.fillRect(sx + 12, sy + 28, sw - 24, 26);
 
-        // Pelindung bahu masif
         g2.setColor(new Color(71, 85, 105));
         g2.fillRect(sx - 6, sy + 16, 14, 24);
         g2.fillRect(sx + sw - 8, sy + 16, 14, 24);
 
-        // Inti reaktor dada (berdenyut merah saat engaged / overdrive)
         double pulse = 0.5 + 0.5 * Math.sin(idlePulse * (overdrive ? 2.2 : 1.0));
         Color coreColor = !engaged ? new Color(100, 116, 139)
                         : (aiState == AIState.TELEGRAPH ? new Color(250, 204, 21)
@@ -279,14 +352,18 @@ public class WardenBoss extends Boss {
         g2.setColor(coreColor);
         g2.fillRect(sx + sw / 2 - 8, sy + 34, 16, 14);
 
-        // Kepala & Visor berat
         g2.setColor(new Color(40, 30, 44));
         g2.fillRect(sx + 12, sy, sw - 24, 20);
         g2.setColor(engaged ? new Color(248, 113, 113) : new Color(148, 163, 184));
         int visorX = facingRight ? (sx + sw - 28) : (sx + 14);
         g2.fillRect(visorX, sy + 7, 14, 6);
 
-        // Visual serangan aktif
+        if (wallStunned && aiState == AIState.RECOVERY) {
+            g2.setFont(new Font("Consolas", Font.BOLD, 13));
+            g2.setColor(new Color(250, 204, 21));
+            g2.drawString("STUNNED!", sx + 2, sy - 14);
+        }
+
         if (aiState == AIState.ATTACK && activeAttackHitbox != null) {
             int ax = camera.worldToScreenX(activeAttackHitbox.x);
             int ay = camera.worldToScreenY(activeAttackHitbox.y);
@@ -298,7 +375,6 @@ public class WardenBoss extends Boss {
             g2.drawRect(ax, ay, aw - 1, ah - 1);
         }
 
-        // White Hit-Flash modern
         if (hitFlashTimer > 0.0) {
             int alpha = (int) Math.round(235 * (hitFlashTimer / HIT_FLASH_DURATION));
             g2.setColor(new Color(255, 255, 255, Math.max(0, Math.min(255, alpha))));

@@ -22,38 +22,40 @@ import java.util.List;
 
 public abstract class PlayableCharacter extends Entity implements Damageable {
 
-    public static final double GRAVITY = 1520.0;
-    public static final double MAX_FALL_SPEED = 940.0;
-    public static final double JUMP_VELOCITY = -625.0;
-    public static final double DOUBLE_JUMP_VELOCITY = -535.0;
-    public static final double SPEED_SCALE = 82.0;
+    // Fisika terukur & presisi (pacing lebih taktis & mudah dikendalikan)
+    public static final double GRAVITY = 1480.0;
+    public static final double MAX_FALL_SPEED = 900.0;
+    public static final double JUMP_VELOCITY = -620.0;
+    public static final double DOUBLE_JUMP_VELOCITY = -530.0;
+    public static final double SPEED_SCALE = 76.0;
 
-    private static final double GROUND_ACCEL = 3300.0;
-    private static final double GROUND_DECEL = 3700.0;
-    private static final double AIR_ACCEL = 2300.0;
+    private static final double GROUND_ACCEL = 3100.0;
+    private static final double GROUND_DECEL = 3600.0;
+    private static final double AIR_ACCEL = 2250.0;
     private static final double AIR_DECEL = 1150.0;
 
-    private static final double COYOTE_TIME = 0.10;
-    private static final double INPUT_BUFFER_TIME = 0.12;
+    private static final double COYOTE_TIME = 0.11;
+    private static final double INPUT_BUFFER_TIME = 0.13;
 
-    // Dash Biasa: mobilitas cepat untuk menghindar secara fisik (TANPA i-frames!)
-    public static final double DODGE_STAMINA_COST = 22.0;
-    public static final double DODGE_DURATION = 0.20;
-    public static final double DODGE_SPEED = 640.0;
-    public static final double DODGE_COOLDOWN = 0.24;
+    // Combat Dodge: responsif + Combat Evasion vs serangan musuh (TIDAK kebal LaserTrap!)
+    public static final double DODGE_STAMINA_COST = 20.0;
+    public static final double DODGE_DURATION = 0.26;
+    public static final double DODGE_EVASION_WINDOW = 0.23;
+    public static final double DODGE_SPEED = 590.0;
+    public static final double DODGE_COOLDOWN = 0.20;
 
-    public static final double STAMINA_REGEN_RATE = 38.0;
-    public static final double STAMINA_REGEN_DELAY = 0.42;
+    public static final double STAMINA_REGEN_RATE = 42.0;
+    public static final double STAMINA_REGEN_DELAY = 0.36;
 
-    public static final double HEAL_LOCK_DURATION = 0.65;
+    public static final double HEAL_LOCK_DURATION = 0.55;
     public static final double RESPAWN_IFRAME_DURATION = 1.20;
     public static final double HIT_FLASH_DURATION = 0.14;
+    public static final double COUNTER_BUFF_DURATION = 2.40;
 
     public static final int MAX_ENERGY = 100;
     public static final int MAX_UPGRADE_LEVEL = 5;
-    public static final int MAX_REPAIR_KIT_CAP = 5;
+    public static final int MAX_REPAIR_KIT_CAP = 6;
 
-    // Rebalanced Upgrade Economy agar progresi terasa mantap dalam 1 playthrough
     private static final int[] STAT_UPGRADE_COSTS = { 40, 80, 130, 200, 300 };
     private static final int[] KIT_UPGRADE_COSTS = { 100, 200 };
 
@@ -71,8 +73,8 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private int skillPoints = 0;
     private int hpUpgradeLv = 0;
     private int atkUpgradeLv = 0;
-    private int maxRepairKits = 3;
-    private int repairKitCount = 3;
+    private int maxRepairKits = 4;
+    private int repairKitCount = 4;
 
     private double coyoteTimer = 0.0;
     private double jumpBufferTimer = 0.0;
@@ -87,13 +89,17 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private int airJumpsRemaining = 1;
     private double doubleJumpFxTimer = 0.0;
 
-    // Kebal HANYA saat proteksi respawn (dash biasa tidak menghentikan damage)
+    // Timer Proteksi & Perfect Dodge
     protected double respawnIFrameTimer = 0.0;
     protected double hitFlashTimer = 0.0;
     protected double knockbackLockTimer = 0.0;
 
     protected double dodgeTimer = 0.0;
+    protected double combatEvasionTimer = 0.0;
     protected double dodgeCooldownTimer = 0.0;
+    private boolean perfectDodgeTriggeredThisRoll = false;
+    private double counterBuffTimer = 0.0;
+    private double perfectDodgeFlashTimer = 0.0;
 
     protected double attackLockTimer = 0.0;
     protected double attackCooldownTimer = 0.0;
@@ -160,9 +166,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     protected abstract Color getPrimaryColor();
     protected abstract Color getVisorColor();
 
-    /**
-     * Hook polimorfik untuk pasif & bonus eksekusi (di-override oleh NeonPhantom).
-     */
     public int computeMeleeDamageForTarget(Enemy target, boolean[] critOut) {
         if (critOut != null && critOut.length > 0) {
             critOut[0] = false;
@@ -170,9 +173,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         return activeMeleeDamage;
     }
 
-    /**
-     * Hook polimorfik saat Active Skill menumbangkan musuh (di-override NeonPhantom untuk Reset-on-Kill).
-     */
     public boolean onSkillKillReward() {
         return false;
     }
@@ -234,7 +234,10 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         if (hitFlashTimer > 0.0) hitFlashTimer = Math.max(0.0, hitFlashTimer - dt);
         if (knockbackLockTimer > 0.0) knockbackLockTimer = Math.max(0.0, knockbackLockTimer - dt);
         if (dodgeTimer > 0.0) dodgeTimer = Math.max(0.0, dodgeTimer - dt);
+        if (combatEvasionTimer > 0.0) combatEvasionTimer = Math.max(0.0, combatEvasionTimer - dt);
         if (dodgeCooldownTimer > 0.0) dodgeCooldownTimer = Math.max(0.0, dodgeCooldownTimer - dt);
+        if (counterBuffTimer > 0.0) counterBuffTimer = Math.max(0.0, counterBuffTimer - dt);
+        if (perfectDodgeFlashTimer > 0.0) perfectDodgeFlashTimer = Math.max(0.0, perfectDodgeFlashTimer - dt);
         if (attackLockTimer > 0.0) attackLockTimer = Math.max(0.0, attackLockTimer - dt);
         if (attackCooldownTimer > 0.0) attackCooldownTimer = Math.max(0.0, attackCooldownTimer - dt);
         if (shieldTimer > 0.0) shieldTimer = Math.max(0.0, shieldTimer - dt);
@@ -287,7 +290,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (ghostSampleTimer <= 0.0) {
                 ghostX[ghostWriteIdx] = x;
                 ghostY[ghostWriteIdx] = y;
-                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.85 : 0.48;
+                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.85 : 0.56;
                 ghostWriteIdx = (ghostWriteIdx + 1) % ghostAlpha.length;
                 ghostSampleTimer = 0.032;
             }
@@ -326,7 +329,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             return;
         }
 
-        // 1. Tactical Dash (Dodge-Cancel untuk cepat keluar dari jangkauan serangan, TANPA i-frames)
+        // 1. Combat Dodge (prioritas tertinggi: Dodge-Cancel + Combat Evasion vs serangan musuh)
         if (dodgeBufferTimer > 0.0 && canDodge()) {
             dodgeBufferTimer = 0.0;
             if (moveInputLeft && !moveInputRight) facingRight = false;
@@ -371,9 +374,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         // 5. Gerak Horizontal Halus
         double maxSpeed = baseMoveSpeed * SPEED_SCALE;
         if (healLockTimer > 0.0) {
-            maxSpeed *= 0.35;
+            maxSpeed *= 0.50;
         } else if (attackLockTimer > 0.0) {
-            maxSpeed *= grounded ? 0.36 : 0.84;
+            maxSpeed *= grounded ? 0.38 : 0.85;
         }
 
         double targetVx = 0.0;
@@ -456,7 +459,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         } else if (dodgeTimer > 0.0) {
             vy = 0.0;
         } else {
-            double effectiveGravity = (vy < 0.0 && !jumpHeld) ? (GRAVITY * 1.95) : GRAVITY;
+            double effectiveGravity = (vy < 0.0 && !jumpHeld) ? (GRAVITY * 1.90) : GRAVITY;
             if (!grounded && attackLockTimer > 0.0 && vy > 80.0) {
                 effectiveGravity *= 0.35;
                 vy = Math.min(vy, 110.0);
@@ -501,7 +504,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private void startDodgeRoll() {
         consumeStamina(DODGE_STAMINA_COST);
         dodgeTimer = DODGE_DURATION;
+        combatEvasionTimer = DODGE_EVASION_WINDOW;
         dodgeCooldownTimer = DODGE_COOLDOWN;
+        perfectDodgeTriggeredThisRoll = false;
 
         attackLockTimer = 0.0;
         meleeHitboxTimer = 0.0;
@@ -516,6 +521,45 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         vx = facingRight ? DODGE_SPEED : -DODGE_SPEED;
         vy = 0.0;
         SoundManager.getInstance().play(Sfx.DODGE, 0.85f);
+    }
+
+    /**
+     * Menghindari serangan musuh tepat saat Combat Evasion aktif memicu PERFECT DODGE:
+     * +18 Stamina, +15 Energy, dan Counter Buff (+30% damage serangan berikutnya).
+     */
+    public boolean triggerPerfectDodge() {
+        if (!isCombatEvading()) {
+            return false;
+        }
+        if (!perfectDodgeTriggeredThisRoll) {
+            perfectDodgeTriggeredThisRoll = true;
+            addStamina(18.0);
+            addEnergy(15);
+            counterBuffTimer = COUNTER_BUFF_DURATION;
+            perfectDodgeFlashTimer = 0.24;
+            SoundManager.getInstance().play(Sfx.SHIELD_ACTIVATE, 0.72f);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean hasCounterBuff() {
+        return counterBuffTimer > 0.0;
+    }
+
+    public boolean consumeCounterBuff() {
+        if (counterBuffTimer > 0.0) {
+            counterBuffTimer = 0.0;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Aktif hanya untuk menghindari serangan/proyektil musuh; TIDAK berlaku untuk LaserTrap.
+     */
+    public boolean isCombatEvading() {
+        return combatEvasionTimer > 0.0;
     }
 
     protected void triggerMeleeAttack(double reachWidth, double reachHeight, double duration,
@@ -653,28 +697,30 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         int finalDamage = amount;
         if (shieldTimer > 0.0) {
-            // Energy Shield meredam 70% damage combat
             finalDamage = Math.max(1, (int) Math.round(amount * 0.30));
+        } else if (phaseDashTimer > 0.0) {
+            // Hyper-armor 50% selama melesat Phantom Execution
+            finalDamage = Math.max(1, (int) Math.round(amount * 0.50));
         }
 
         hp = Math.max(0, hp - finalDamage);
         hitFlashTimer = HIT_FLASH_DURATION;
         SoundManager.getInstance().play(Sfx.HIT_PLAYER);
 
-        // Selama Phantom Execution (Active Skill Assassin), tidak terpental knockback agar eksekusi tuntas
         if (phaseDashTimer <= 0.0) {
-            dodgeTimer = 0.0; // Kena hit saat dash langsung membatalkan dash
-            knockbackLockTimer = 0.10;
+            dodgeTimer = 0.0;
+            combatEvasionTimer = 0.0;
+            knockbackLockTimer = 0.09;
             vx = knockbackX;
-            vy = Math.min(vy, -145.0);
+            vy = Math.min(vy, -135.0);
             grounded = false;
             standingPlatform = null;
         }
     }
 
     /**
-     * Damage khusus jebakan lingkungan (LaserTrap): menembus dash biasa & tidak bisa di-cheese,
-     * hanya kebal saat proteksi respawn (Energy Shield tetap meredam sebagian).
+     * Damage khusus jebakan lingkungan (LaserTrap): TIDAK bisa dihindari dengan Dodge/Dash,
+     * hanya kebal saat proteksi respawn.
      */
     public int takeHazardDamage(int amount, double knockbackX) {
         if (!isAlive() || amount <= 0 || isRespawnProtected()) {
@@ -682,7 +728,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         }
         int hpBefore = hp;
         int finalDamage = (shieldTimer > 0.0)
-            ? Math.max(1, (int) Math.round(amount * 0.50))
+            ? Math.max(1, (int) Math.round(amount * 0.55))
             : amount;
 
         hp = Math.max(0, hp - finalDamage);
@@ -690,6 +736,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         SoundManager.getInstance().play(Sfx.HIT_PLAYER);
 
         dodgeTimer = 0.0;
+        combatEvasionTimer = 0.0;
         phaseDashTimer = 0.0;
         knockbackLockTimer = 0.14;
         vx = knockbackX;
@@ -709,9 +756,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     @Override
     public int getMaxHp() { return maxHp; }
 
-    /**
-     * Kebal HANYA saat proteksi Respawn. Dash biasa tidak menghentikan damage.
-     */
     public boolean isInvincible() {
         return respawnIFrameTimer > 0.0;
     }
@@ -766,7 +810,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     }
 
     public int getNextKitUpgradeCost() {
-        int idx = maxRepairKits - 3;
+        int idx = maxRepairKits - 4;
         return (maxRepairKits < MAX_REPAIR_KIT_CAP && idx >= 0 && idx < KIT_UPGRADE_COSTS.length)
             ? KIT_UPGRADE_COSTS[idx] : -1;
     }
@@ -776,8 +820,8 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         if (cost < 0 || skillPoints < cost) return false;
         skillPoints -= cost;
         hpUpgradeLv++;
-        maxHp = baseMaxHp + (hpUpgradeLv * 20);
-        hp = Math.min(maxHp, hp + 20);
+        maxHp = baseMaxHp + (hpUpgradeLv * 30);
+        hp = Math.min(maxHp, hp + 30);
         return true;
     }
 
@@ -819,7 +863,10 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.hitFlashTimer = 0.0;
         this.knockbackLockTimer = 0.0;
         this.dodgeTimer = 0.0;
+        this.combatEvasionTimer = 0.0;
         this.dodgeCooldownTimer = 0.0;
+        this.counterBuffTimer = 0.0;
+        this.perfectDodgeFlashTimer = 0.0;
         this.attackLockTimer = 0.0;
         this.attackCooldownTimer = 0.0;
         this.shieldTimer = 0.0;
@@ -842,7 +889,8 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         int sw = (int) Math.round(width);
         int sh = (int) Math.round(height);
 
-        Color trailColor = phaseDashTimer > 0.0 ? getVisorColor() : getPrimaryColor();
+        Color trailColor = phaseDashTimer > 0.0 ? getVisorColor()
+                         : (combatEvasionTimer > 0.0 ? new Color(45, 212, 191) : getPrimaryColor());
         for (int i = 0; i < ghostAlpha.length; i++) {
             if (ghostAlpha[i] > 0.02) {
                 int gx = camera.worldToScreenX(ghostX[i]);
@@ -859,8 +907,25 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         int drawY = sy;
         int drawH = sh;
         if (dodgeTimer > 0.0) {
-            drawH = (int) (sh * 0.72);
+            drawH = (int) (sh * 0.70);
             drawY = sy + (sh - drawH);
+        }
+
+        // Cincin kilatan cyan saat PERFECT DODGE terpicu
+        if (perfectDodgeFlashTimer > 0.0) {
+            double r = 1.0 - (perfectDodgeFlashTimer / 0.24);
+            int pad = (int) (6 + 22 * r);
+            int alpha = (int) (220 * (1.0 - r));
+            g2.setColor(new Color(45, 212, 191, Math.max(0, alpha)));
+            g2.drawOval(sx - pad, drawY - pad, sw + pad * 2, drawH + pad * 2);
+        }
+
+        // Aura tipis kuning-cyan saat COUNTER READY (+30% damage)
+        if (counterBuffTimer > 0.0) {
+            g2.setColor(new Color(250, 204, 21, 55));
+            g2.fillRect(sx - 4, drawY - 4, sw + 8, drawH + 8);
+            g2.setColor(new Color(250, 204, 21, 175));
+            g2.drawRect(sx - 4, drawY - 4, sw + 8, drawH + 8);
         }
 
         if (doubleJumpFxTimer > 0.0) {
@@ -879,8 +944,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             g2.drawRect(sx - 6, drawY - 6, sw + 12, drawH + 12);
         }
 
-        Color baseColor = dodgeTimer > 0.0 ? new Color(71, 85, 105)
-                        : (phaseDashTimer > 0.0 ? getVisorColor() : getPrimaryColor());
+        Color baseColor = combatEvasionTimer > 0.0 ? new Color(15, 118, 110)
+                        : (dodgeTimer > 0.0 ? new Color(71, 85, 105)
+                        : (phaseDashTimer > 0.0 ? getVisorColor() : getPrimaryColor()));
         Color darkArmor = new Color(15, 23, 42);
         Color accentSteel = new Color(51, 65, 85);
 
@@ -904,7 +970,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         g2.setColor(baseColor);
         g2.fillRect(sx + 5, drawY, sw - 10, headH);
 
-        g2.setColor(getVisorColor());
+        g2.setColor(combatEvasionTimer > 0.0 ? new Color(153, 246, 228) : getVisorColor());
         int visorX = facingRight ? (sx + sw - 16) : (sx + 6);
         g2.fillRect(visorX, drawY + 5, 10, 5);
 
@@ -954,7 +1020,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         Color core = new Color(255, 245, 252, (int) (250 * ratio));
 
         if (phaseDashTimer > 0.0) {
-            // Efek silang bilah eksekusi neon (Phantom Execution X-Slash)
             g2.setColor(new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(),
                 (int) (75 * ratio)));
             g2.fillRect(mx, my, mw, mh);

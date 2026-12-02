@@ -9,7 +9,17 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.util.List;
 
+/**
+ * Recon Drone — Pola 2 Variasi Taktis:
+ * 1) Double-Tap Aimed Shot (2 peluru lambat berjeda 0,25 dtk)
+ * 2) Low Swoop Bomb Run (melintas rendah sambil menjatuhkan 2 bom plasma ke bawah -> celah Anti-Air / Melee!)
+ */
 public class Drone extends Enemy {
+
+    private enum DronePattern {
+        DOUBLE_TAP,
+        SWOOP_BOMB
+    }
 
     private final double patrolMinX;
     private final double patrolMaxX;
@@ -19,20 +29,21 @@ public class Drone extends Enemy {
     private double aimDirX = -1.0;
     private double aimDirY = 0.2;
 
-    private static final double PATROL_SPEED = 110.0;
-    private static final double CHASE_SPEED = 155.0;
-    private static final double AGGRO_RANGE = 470.0;
-    private static final double PREFERRED_DIST = 200.0;
+    private DronePattern pattern = DronePattern.DOUBLE_TAP;
+    private int cycleCounter = 0;
+    private int shotsRemaining = 0;
+    private double subTimer = 0.0;
 
-    private static final double TELEGRAPH_TIME = 0.56;
-    private static final double ATTACK_TIME = 0.14;
-    private static final double RECOVERY_TIME = 0.90;
+    private static final double PATROL_SPEED = 95.0;
+    private static final double CHASE_SPEED = 135.0;
+    private static final double AGGRO_RANGE = 460.0;
+    private static final double PREFERRED_DIST = 210.0;
 
-    private static final double BOLT_SPEED = 445.0;
-    private static final int BOLT_DAMAGE = 15;
+    private static final double BOLT_SPEED = 350.0;
+    private static final int BOLT_DAMAGE = 10;
 
     public Drone(double x, double y, double patrolMinX, double patrolMaxX) {
-        super(x, y, 38, 28, 50, 28);
+        super(x, y, 38, 28, 60, 28);
         this.patrolMinX = patrolMinX;
         this.patrolMaxX = patrolMaxX;
         this.baseHoverY = y;
@@ -43,12 +54,21 @@ public class Drone extends Enemy {
     public String getEnemyName() { return "Recon Drone"; }
 
     @Override
+    public void resetToSpawn() {
+        super.resetToSpawn();
+        this.cycleCounter = 0;
+        this.shotsRemaining = 0;
+        this.subTimer = 0.0;
+        this.pattern = DronePattern.DOUBLE_TAP;
+    }
+
+    @Override
     public void updateAI(double dt, PlayableCharacter player, List<Platform> platforms, double mapWidth, double pitKillY) {
         if (!isAlive()) {
             return;
         }
         updateCommonTimers(dt);
-        bobTimer += dt * 4.0;
+        bobTimer += dt * 3.8;
 
         if (knockbackLockTimer > 0.0) {
             x += vx * dt;
@@ -64,12 +84,14 @@ public class Drone extends Enemy {
         double dist = Math.hypot(dx, dy);
         boolean inRange = player.isAlive() && dist <= AGGRO_RANGE;
 
-        // Melayang di ketinggian taktis (~58px di atas kepala pemain: tetap ancaman udara, adil untuk Anti-Air & Double Jump)
         double desiredY = inRange
-            ? Math.max(140.0, Math.min(baseHoverY + 42.0, player.getY() - 58.0))
+            ? Math.max(140.0, Math.min(baseHoverY + 46.0, player.getY() - 56.0))
             : baseHoverY;
-        desiredY += Math.sin(bobTimer) * 7.0;
-        y += (desiredY - y) * Math.min(1.0, dt * 4.2);
+        if (aiState == AIState.ATTACK && pattern == DronePattern.SWOOP_BOMB) {
+            desiredY = Math.min(baseHoverY + 54.0, player.getY() - 42.0);
+        }
+        desiredY += Math.sin(bobTimer) * 6.0;
+        y += (desiredY - y) * Math.min(1.0, dt * 4.0);
 
         switch (aiState) {
             case PATROL:
@@ -79,7 +101,7 @@ public class Drone extends Enemy {
                 else if (x + width >= patrolMaxX) facingRight = false;
 
                 if (inRange) {
-                    enterState(AIState.CHASE, 0.0);
+                    enterState(AIState.CHASE, 0.35);
                 }
                 break;
 
@@ -89,52 +111,86 @@ public class Drone extends Enemy {
                     break;
                 }
                 facingRight = dx >= 0.0;
-                if (Math.abs(dx) > PREFERRED_DIST + 40.0) {
+                stateTimer = Math.max(0.0, stateTimer - dt);
+
+                if (Math.abs(dx) > PREFERRED_DIST + 42.0) {
                     vx = facingRight ? CHASE_SPEED : -CHASE_SPEED;
                     x += vx * dt;
                 } else if (Math.abs(dx) < PREFERRED_DIST - 55.0) {
-                    vx = facingRight ? -CHASE_SPEED * 0.7 : CHASE_SPEED * 0.7;
+                    vx = facingRight ? -CHASE_SPEED * 0.65 : CHASE_SPEED * 0.65;
                     x += vx * dt;
-                } else {
+                } else if (stateTimer <= 0.0) {
                     vx = 0.0;
                     double len = Math.max(1.0, dist);
                     aimDirX = dx / len;
                     aimDirY = dy / len;
-                    enterState(AIState.TELEGRAPH, TELEGRAPH_TIME);
+                    pattern = (cycleCounter % 2 == 1) ? DronePattern.SWOOP_BOMB : DronePattern.DOUBLE_TAP;
+                    cycleCounter++;
+                    enterState(AIState.TELEGRAPH, pattern == DronePattern.SWOOP_BOMB ? 0.68 : 0.62);
                 }
                 break;
 
             case TELEGRAPH:
                 vx = 0.0;
-                if (stateTimer > TELEGRAPH_TIME * 0.40 && dist > 1.0) {
+                if (stateTimer > 0.28 && dist > 1.0) {
                     facingRight = dx >= 0.0;
                     aimDirX = dx / dist;
                     aimDirY = dy / dist;
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    spawnProjectile(Projectile.createEnemyBolt(
-                        getCenterX() - 8, getCenterY() - 4,
-                        aimDirX * BOLT_SPEED,
-                        aimDirY * BOLT_SPEED,
-                        BOLT_DAMAGE,
-                        new Color(239, 68, 68)
-                    ));
-                    enterState(AIState.ATTACK, ATTACK_TIME);
+                    if (pattern == DronePattern.DOUBLE_TAP) {
+                        shotsRemaining = 2;
+                        subTimer = 0.0;
+                        enterState(AIState.ATTACK, 0.42);
+                    } else {
+                        vx = facingRight ? 260.0 : -260.0;
+                        shotsRemaining = 2;
+                        subTimer = 0.16;
+                        enterState(AIState.ATTACK, 0.72);
+                    }
                 }
                 break;
 
             case ATTACK:
+                if (pattern == DronePattern.DOUBLE_TAP) {
+                    if (shotsRemaining > 0) {
+                        subTimer -= dt;
+                        if (subTimer <= 0.0) {
+                            spawnProjectile(Projectile.createEnemyBolt(
+                                getCenterX() - 8, getCenterY() - 4,
+                                aimDirX * BOLT_SPEED, aimDirY * BOLT_SPEED,
+                                BOLT_DAMAGE, new Color(239, 68, 68)
+                            ));
+                            shotsRemaining--;
+                            subTimer = 0.25;
+                        }
+                    }
+                } else {
+                    x += vx * dt;
+                    if (shotsRemaining > 0) {
+                        subTimer -= dt;
+                        if (subTimer <= 0.0) {
+                            spawnProjectile(Projectile.createArcingMortar(
+                                getCenterX() - 9, y + height - 4,
+                                vx * 0.22, -40.0, 12, new Color(249, 115, 22)
+                            ));
+                            shotsRemaining--;
+                            subTimer = 0.28;
+                        }
+                    }
+                }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    enterState(AIState.RECOVERY, RECOVERY_TIME);
+                    vx = 0.0;
+                    enterState(AIState.RECOVERY, 1.05);
                 }
                 break;
 
             case RECOVERY:
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    enterState(inRange ? AIState.CHASE : AIState.PATROL, 0.0);
+                    enterState(inRange ? AIState.CHASE : AIState.PATROL, 0.35);
                 }
                 break;
         }
@@ -162,10 +218,17 @@ public class Drone extends Enemy {
         if (aiState == AIState.TELEGRAPH) {
             int cx = sx + sw / 2;
             int cy = sy + sh / 2;
-            g2.setColor(new Color(239, 68, 68, 160));
-            g2.drawLine(cx, cy, (int) (cx + aimDirX * 260), (int) (cy + aimDirY * 260));
-            g2.setColor(new Color(250, 204, 21));
-            g2.drawOval(cx - 16, cy - 16, 32, 32);
+            if (pattern == DronePattern.SWOOP_BOMB) {
+                g2.setColor(new Color(249, 115, 22, 165));
+                int lx = facingRight ? (sx + sw) : (sx - 180);
+                g2.fillRect(lx, cy - 2, 180, 4);
+                g2.drawOval(cx - 16, cy - 16, 32, 32);
+            } else {
+                g2.setColor(new Color(239, 68, 68, 160));
+                g2.drawLine(cx, cy, (int) (cx + aimDirX * 260), (int) (cy + aimDirY * 260));
+                g2.setColor(new Color(250, 204, 21));
+                g2.drawOval(cx - 16, cy - 16, 32, 32);
+            }
         }
 
         g2.setColor(new Color(56, 189, 248, 150));

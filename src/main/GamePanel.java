@@ -1120,6 +1120,15 @@ public class GamePanel extends JPanel implements Runnable {
         String skillKey = xboxConnected ? cfg.getXboxLabel(GameAction.SKILL) : cfg.getShortKeyboardLabel(GameAction.SKILL);
         g2.drawString("SKILL [" + skillKey + "]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
 
+        if (player.hasCounterBuff()) {
+            g2.setColor(new Color(11, 18, 33, 225));
+            g2.fillRect(18, 162, 232, 26);
+            g2.setColor(AMBER_ACCENT);
+            g2.drawRect(18, 162, 232, 26);
+            g2.setFont(new Font("Consolas", Font.BOLD, 12));
+            g2.drawString("COUNTER READY (+30% DMG)", 30, 179);
+        }
+
         // HUD Kanan Atas (Sektor, SP, Objektif Misi, & Kontrol Singkat)
         DroppedPoint dp = worldManager.getActiveDroppedPoint();
         int rightBoxH = (dp != null) ? 116 : 98;
@@ -1243,7 +1252,7 @@ public class GamePanel extends JPanel implements Runnable {
         int rowH = 74;
 
         String[] titles = {
-            "CHASSIS ARMOR (+20 Max HP)",
+            "CHASSIS ARMOR (+30 Max HP)",
             "WEAPON OVERCLOCK (+5 Attack Power)",
             "REPAIR KIT EXPANSION (+1 Slot & Full Refill)"
         };
