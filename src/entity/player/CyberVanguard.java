@@ -18,27 +18,24 @@ public class CyberVanguard extends PlayableCharacter {
     }
 
     @Override
-    public String getUnitName() {
-        return "Cyber-Vanguard";
-    }
+    public String getUnitName() { return "Cyber-Vanguard"; }
 
     @Override
-    public String getRoleName() {
-        return "Melee";
-    }
+    public String getRoleName() { return "Melee"; }
+
+    @Override
+    public String getSkillName() { return "Energy Shield"; }
+
+    @Override
+    public int getSkillEnergyCost() { return SHIELD_ENERGY_COST; }
 
     @Override
     protected void performBasicAttack() {
-        // Tebasan plasma greatsword berat: jangkauan lebar, animation lock terasa, knockback kuat
+        // Tebasan plasma greatsword berat: jangkauan lebar, knockback kuat, +15 Energi/hit
         triggerMeleeAttack(
-            68.0,               // reachWidth
-            44.0,               // reachHeight
-            0.16,               // active hitbox duration
-            0.26,               // animation commitment lock
-            0.42,               // total cooldown
-            getAttackDamage(),  // 24 + 5/lv
-            340.0,              // knockback kuat
-            ENERGY_GAIN_PER_HIT // +15 Energi saat kena musuh
+            68.0, 44.0, 0.16, 0.25, 0.42,
+            getAttackDamage(), 340.0, ENERGY_GAIN_PER_HIT,
+            new Color(56, 189, 248)
         );
     }
 
@@ -50,16 +47,13 @@ public class CyberVanguard extends PlayableCharacter {
         }
         if (consumeEnergy(SHIELD_ENERGY_COST)) {
             shieldTimer = SHIELD_DURATION;
+            requestCameraShake(3.0, 0.10);
         }
     }
 
     @Override
-    protected Color getPrimaryColor() {
-        return new Color(37, 99, 235); // Biru baja taktis
-    }
+    protected Color getPrimaryColor() { return new Color(37, 99, 235); }
 
     @Override
-    protected Color getVisorColor() {
-        return new Color(56, 189, 248); // Cyan menyala
-    }
+    protected Color getVisorColor() { return new Color(56, 189, 248); }
 }

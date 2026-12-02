@@ -127,6 +127,15 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
+        // Tombol uji sementara Step 5: [1][2][3] ganti 3 unit android sebelum layar Character Select (Step 10)
+        if (input.isKeyJustPressed(KeyEvent.VK_1)) {
+            worldManager.switchPlayerUnitInPlace(1);
+        } else if (input.isKeyJustPressed(KeyEvent.VK_2)) {
+            worldManager.switchPlayerUnitInPlace(2);
+        } else if (input.isKeyJustPressed(KeyEvent.VK_3)) {
+            worldManager.switchPlayerUnitInPlace(3);
+        }
+
         worldManager.update(dt, input);
     }
 
@@ -156,11 +165,11 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        // HUD Kiri Atas: HP, Stamina, Energy, Repair Kit
+        // HUD Kiri Atas
         g2.setColor(new Color(11, 18, 33, 210));
-        g2.fillRect(18, 18, 330, 120);
+        g2.fillRect(18, 18, 345, 134);
         g2.setColor(CYAN_ACCENT);
-        g2.drawRect(18, 18, 330, 120);
+        g2.drawRect(18, 18, 345, 134);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(TEXT_LIGHT);
@@ -173,40 +182,43 @@ public class GamePanel extends JPanel implements Runnable {
         drawBar(g2, 30, 85, 215, 12, (double) player.getEnergy() / PlayableCharacter.MAX_ENERGY,
             new Color(14, 165, 233), "ENG " + player.getEnergy() + "/100");
 
-        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
         g2.setColor(new Color(52, 211, 153));
-        g2.drawString("REPAIR KIT [Q/H]: " + player.getRepairKitCount() + "/" + player.getMaxRepairKits(), 30, 120);
+        g2.drawString("REPAIR KIT [Q/H]: " + player.getRepairKitCount() + "/" + player.getMaxRepairKits(), 30, 118);
 
-        // HUD Kanan Atas: Sektor Aktif & Skill Points
+        g2.setColor(new Color(125, 211, 252));
+        g2.drawString("SKILL [K]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
+
+        // HUD Kanan Atas
         g2.setColor(new Color(11, 18, 33, 210));
-        g2.fillRect(850, 18, 412, 74);
+        g2.fillRect(830, 18, 432, 86);
         g2.setColor(new Color(71, 85, 105));
-        g2.drawRect(850, 18, 412, 74);
+        g2.drawRect(830, 18, 432, 86);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString(worldManager.getCurrentMap().getSectorName(), 866, 42);
+        g2.drawString(worldManager.getCurrentMap().getSectorName(), 846, 40);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(new Color(250, 204, 21));
-        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP", 866, 64);
+        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP", 846, 62);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 11));
         g2.setColor(TEXT_MUTED);
-        g2.drawString("MAP " + worldManager.getCurrentMap().getMapId() + "/4  |  [A/D] [SPACE] [SHIFT/L] [J] [K] [Q/H]", 866, 83);
+        g2.drawString("TEST STEP 5: [1] Vanguard  [2] Arcanist  [3] Phantom", 846, 82);
+        g2.drawString("[A/D] [SPACE] [SHIFT/L] [J] Attack [K] Skill [Q/H] Heal", 846, 97);
 
-        // Notifikasi transisi sektor / respawn
         if (worldManager.hasActiveNotification()) {
             String msg = worldManager.getNotificationText();
             int boxW = Math.max(460, msg.length() * 9 + 40);
             int boxX = (SCREEN_WIDTH - boxW) / 2;
             g2.setColor(new Color(11, 18, 33, 230));
-            g2.fillRect(boxX, 102, boxW, 34);
+            g2.fillRect(boxX, 112, boxW, 34);
             g2.setColor(CYAN_ACCENT);
-            g2.drawRect(boxX, 102, boxW, 34);
+            g2.drawRect(boxX, 112, boxW, 34);
             g2.setFont(new Font("Consolas", Font.BOLD, 14));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString(msg, boxX + 20, 124);
+            g2.drawString(msg, boxX + 20, 134);
         }
 
         if (currentState == GameState.PAUSED) {
