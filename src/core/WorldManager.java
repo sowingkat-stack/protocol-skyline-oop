@@ -1,19 +1,25 @@
 package core;
 
 import entity.Hazard;
+import entity.Interactable;
 import entity.combat.Projectile;
 import entity.enemy.Drone;
 import entity.enemy.Enemy;
 import entity.enemy.PatrolAndroid;
 import entity.enemy.Turret;
+import entity.npc.CommanderNPC;
+import entity.npc.TechMerchantNPC;
 import entity.player.CyberVanguard;
 import entity.player.NeonPhantom;
 import entity.player.PlayableCharacter;
 import entity.player.TechnoArcanist;
+import world.Checkpoint;
+import world.DroppedPoint;
 import world.GameMap;
 import world.LaserTrap;
 import world.MovingPlatform;
 import world.Platform;
+import world.SecurityGate;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -43,6 +49,7 @@ public class WorldManager implements WorldContext {
     }
 
     private final Map<Integer, GameMap> maps = new HashMap<>();
+    private final List<Checkpoint> allCheckpoints = new ArrayList<>();
     private GameMap currentMap;
     private PlayableCharacter player;
     private final Camera camera;
@@ -50,16 +57,28 @@ public class WorldManager implements WorldContext {
     private final List<Projectile> projectiles = new ArrayList<>();
     private final List<FloatingText> floatingTexts = new ArrayList<>();
 
+    // Soulslike Loop State
     private int checkpointMapId = 1;
     private double checkpointSpawnX = 110.0;
-    private double checkpointSpawnY = 520.0;
+    private double checkpointSpawnY = 524.0;
+    private DroppedPoint activeDroppedPoint = null;
+    private Interactable nearestInteractable = null;
 
+    // Gerbang & Flag Permanen Dunia
+    private SecurityGate map1Gate;
+    private SecurityGate map3ShortcutGate;
     private boolean map1GateUnlocked = false;
     private boolean map3ShortcutUnlocked = false;
     private boolean wardenDefeated = false;
     private boolean valkyrieDefeated = false;
     private boolean finalBossDefeated = false;
     private boolean inBossFight = false;
+
+    // Sinyal transisi UI ke GamePanel (Dialog & Shop)
+    private boolean dialogRequested = false;
+    private String pendingDialogSpeaker = "";
+    private String pendingDialogText = "";
+    private boolean shopRequested = false;
 
     private double portalCooldown = 0.0;
 
@@ -71,6 +90,7 @@ public class WorldManager implements WorldContext {
         buildAllFourMaps();
         this.currentMap = maps.get(1);
         this.camera.setMapBounds(currentMap.getWidth(), currentMap.getHeight());
+        syncActiveCheckpointVisuals();
     }
 
     public void setPlayer(PlayableCharacter player) {
@@ -104,11 +124,12 @@ public class WorldManager implements WorldContext {
         this.player = nextUnit;
         this.projectiles.clear();
         showNotification("UNIT AKTIF: " + nextUnit.getUnitName() + " [" + nextUnit.getRoleName()
-            + "]  —  Skill [K]: " + nextUnit.getSkillName() + " (" + nextUnit.getSkillEnergyCost() + " ENG)");
+            + "]  —  Skill: " + nextUnit.getSkillName() + " (" + nextUnit.getSkillEnergyCost() + " ENG)");
     }
 
     private void buildAllFourMaps() {
         maps.clear();
+        allCheckpoints.clear();
         maps.put(1, buildMap1LandingZone());
         maps.put(2, buildMap2TransitDistrict());
         maps.put(3, buildMap3TowerCorridor());
@@ -120,17 +141,35 @@ public class WorldManager implements WorldContext {
             1, "SEKTOR 1: ZONA PENDARATAN", 2400, 720,
             new Color(10, 18, 36), new Color(19, 34, 62), new Color(45, 212, 191)
         );
-        m.setDefaultSpawn(110, 520);
+        m.setDefaultSpawn(110, 524);
         m.configureRightPortal(2, 2280, 500, 440);
 
-        m.addPlatform(new Platform(0, 580, 680, 140));       // Safe Zone Barat (bebas musuh)
+        // Lantai Safe Zone Barat & Zona Latihan
+        m.addPlatform(new Platform(0, 580, 680, 140));
         m.addPlatform(new Platform(680, 580, 440, 140));
         m.addPlatform(new Platform(830, 490, 180, 22));
         m.addPlatform(new Platform(1240, 560, 520, 160));
         m.addPlatform(new Platform(1410, 470, 200, 22));
         m.addPlatform(new Platform(1880, 560, 520, 160));
 
-        // Musuh latihan Sektor 1 (di luar Safe Zone x > 680)
+        // Dinding Sekat Atas + Gerbang Sektor 1 (terbuka setelah bicara dengan Komandan)
+        Platform bulkhead = new Platform(640, 0, 36, 410);
+        bulkhead.setColors(new Color(22, 33, 54), new Color(71, 85, 105), new Color(51, 65, 85));
+        m.addPlatform(bulkhead);
+
+        map1Gate = new SecurityGate(640, 410, 36, 170, SecurityGate.GateMode.COMMANDER_LOCKED);
+        m.addGate(map1Gate);
+
+        // Safe Zone Interactables: Uplink Node #1 & Komandan Vance
+        Checkpoint cp1 = new Checkpoint(1, "Uplink Node #1", 180, 580);
+        allCheckpoints.add(cp1);
+        m.addInteractable(cp1);
+        checkpointSpawnX = cp1.getSpawnX();
+        checkpointSpawnY = cp1.getSpawnY();
+
+        m.addInteractable(new CommanderNPC(470, 580));
+
+        // Musuh latihan Sektor 1 (di luar Safe Zone)
         m.addEnemy(new PatrolAndroid(890, 526, 720, 1080));
         m.addEnemy(new PatrolAndroid(1460, 506, 1265, 1730));
         m.addEnemy(new Drone(1560, 425, 1320, 1720));
@@ -146,17 +185,23 @@ public class WorldManager implements WorldContext {
         m.configureLeftPortal(1, 70, 500, 440);
         m.configureRightPortal(3, 3080, 420, 360);
 
-        m.addPlatform(new Platform(0, 560, 560, 160));       // Area Checkpoint 2 (aman)
+        m.addPlatform(new Platform(0, 560, 560, 160));
         m.addPlatform(new MovingPlatform(620, 540, 170, 24, 910, 540, 130));
         m.addPlatform(new Platform(1120, 540, 620, 180));
-        m.addPlatform(new Platform(1360, 448, 260, 22));
+        m.addPlatform(new Platform(1360, 448, 260, 22)); // Ruang Servis Tech-Merchant #1
         m.addHazard(new LaserTrap(1275, 420, 10, 120, 22, 1.8, 1.5, 0.0));
         m.addHazard(new LaserTrap(1650, 420, 10, 120, 22, 1.8, 1.5, 1.4));
 
         m.addPlatform(new Platform(1860, 520, 190, 200));
         m.addHazard(new LaserTrap(1950, 405, 10, 115, 22, 1.7, 1.4, 0.7));
         m.addPlatform(new MovingPlatform(2100, 520, 160, 24, 2100, 440, 85));
-        m.addPlatform(new Platform(2320, 480, 880, 240));    // Arena Mini-Boss 1 (Step 8)
+        m.addPlatform(new Platform(2320, 480, 880, 240));
+
+        // Uplink Node #2 & Tech-Merchant #1
+        Checkpoint cp2 = new Checkpoint(2, "Uplink Node #2", 210, 560);
+        allCheckpoints.add(cp2);
+        m.addInteractable(cp2);
+        m.addInteractable(new TechMerchantNPC("Kael [Tech-Merchant]", 1475, 448));
 
         // Musuh Distrik Tengah Sektor 2
         m.addEnemy(new PatrolAndroid(1420, 486, 1305, 1625));
@@ -173,6 +218,7 @@ public class WorldManager implements WorldContext {
         m.configureLeftPortal(2, 70, 520, 460);
         m.configureRightPortal(4, 3280, 480, 420);
 
+        // Koridor Bawah & Jalur Gauntlet Atas
         m.addPlatform(new Platform(0, 580, 2240, 140));
         m.addPlatform(new Platform(460, 490, 140, 22));
         m.addPlatform(new Platform(640, 405, 200, 22));
@@ -180,17 +226,27 @@ public class WorldManager implements WorldContext {
         m.addHazard(new LaserTrap(1080, 240, 10, 120, 24, 1.5, 1.5, 0.2));
         m.addHazard(new LaserTrap(1260, 240, 10, 120, 24, 1.5, 1.5, 1.5));
 
-        m.addPlatform(new MovingPlatform(1410, 360, 150, 24, 1650, 360, 145));
-        m.addPlatform(new Platform(1840, 380, 280, 24));
+        m.addPlatform(new MovingPlatform(1410, 360, 150, 24, 1610, 360, 145));
+        m.addPlatform(new Platform(1800, 380, 320, 24)); // Atap di atas Shortcut Gate
         m.addHazard(new LaserTrap(1560, 460, 10, 120, 24, 1.7, 1.4, 0.9));
 
-        m.addPlatform(new Platform(2350, 540, 1050, 180));   // Arena Mini-Boss 2 (Step 8)
+        m.addPlatform(new Platform(2350, 540, 1050, 180));
         m.addPlatform(new Platform(2660, 448, 170, 20));
 
-        // Musuh Gauntlet Atas & Koridor Bawah Sektor 3
+        // Uplink Node #3, Shortcut Gate Satu Arah (x=1920), & Tech-Merchant #2 di sisi timur
+        Checkpoint cp3 = new Checkpoint(3, "Uplink Node #3", 210, 580);
+        allCheckpoints.add(cp3);
+        m.addInteractable(cp3);
+
+        map3ShortcutGate = new SecurityGate(1920, 404, 32, 176, SecurityGate.GateMode.ONE_WAY_EAST_SHORTCUT);
+        m.addGate(map3ShortcutGate);
+
+        m.addInteractable(new TechMerchantNPC("Sera [Field Engineer]", 2055, 580));
+
+        // Musuh Koridor Bawah & Gauntlet Atas Sektor 3
         m.addEnemy(new PatrolAndroid(840, 526, 620, 1180));
         m.addEnemy(new Turret(1380, 540));
-        m.addEnemy(new PatrolAndroid(1860, 526, 1620, 2140));
+        m.addEnemy(new PatrolAndroid(1740, 526, 1600, 1890));
 
         m.addEnemy(new PatrolAndroid(1120, 306, 920, 1320));
         m.addEnemy(new Drone(1520, 275, 1360, 1820));
@@ -228,8 +284,11 @@ public class WorldManager implements WorldContext {
         }
         updateFloatingTexts(dt);
 
-        // 1. Update platform & hazard di map aktif
+        // 1. Update platform, hazard, interactable, dan DroppedPoint aktif
         currentMap.update(dt);
+        if (activeDroppedPoint != null && activeDroppedPoint.getMapId() == currentMap.getMapId()) {
+            activeDroppedPoint.updateInteractable(dt);
+        }
 
         if (player == null) {
             return;
@@ -238,7 +297,10 @@ public class WorldManager implements WorldContext {
         // 2. Update fisika & input pemain
         player.update(dt, input, currentMap.getPlatforms(), currentMap.getWidth(), currentMap.getPitKillY());
 
-        // 3. Ambil proyektil baru & camera shake dari aksi pemain
+        // 3. Cek interaksi objek terdekat (Checkpoint, DroppedPoint, NPC, Gate)
+        updateInteractionCheck(input);
+
+        // 4. Ambil proyektil baru & camera shake dari aksi pemain
         List<Projectile> playerSpawns = player.drainPendingProjectiles();
         if (!playerSpawns.isEmpty()) {
             projectiles.addAll(playerSpawns);
@@ -248,7 +310,7 @@ public class WorldManager implements WorldContext {
             camera.triggerShake(shakeReq[0], shakeReq[1]);
         }
 
-        // 4. Update seluruh AI musuh di map aktif & kumpulkan proyektil musuh
+        // 5. Update AI musuh & kumpulkan proyektil musuh
         for (Enemy enemy : currentMap.getEnemies()) {
             if (enemy.isAlive()) {
                 enemy.updateAI(dt, player, currentMap.getPlatforms(), currentMap.getWidth(), currentMap.getPitKillY());
@@ -259,33 +321,64 @@ public class WorldManager implements WorldContext {
             }
         }
 
-        // 5. Resolusi Combat: Melee/PhaseDash Pemain -> Musuh & Melee Musuh -> Pemain
+        // 6. Resolusi Combat Melee & Proyektil
         resolveMeleeCombat();
-
-        // 6. Update seluruh proyektil & resolusi tabrakan proyektil <-> Musuh / Pemain / Platform
         updateProjectiles(dt);
-
-        // 7. Cek musuh yang baru mati (termasuk jatuh jurang) -> hadiah Skill Points
         checkEnemyDefeats();
 
-        // 8. Cek tabrakan LaserTrap / Hazard
+        // 7. Cek tabrakan LaserTrap / Hazard
         checkHazardCollisions();
 
-        // 9. Cek kematian pemain
+        // 8. Cek kematian pemain (True Soulslike Single Corpse Run)
         if (!player.isAlive()) {
             handlePlayerDeath();
             return;
         }
 
-        // 10. Cek transisi portal kiri / kanan
+        // 9. Cek transisi portal kiri / kanan
         checkPortalTransitions();
 
-        // 11. Kamera mengikuti pemain
+        // 10. Kamera mengikuti pemain
         camera.follow(player, dt);
     }
 
+    private void updateInteractionCheck(InputHandler input) {
+        nearestInteractable = null;
+        if (!player.isAlive()) {
+            return;
+        }
+
+        Rectangle2D.Double playerBounds = player.getBounds();
+        double bestDist = Double.MAX_VALUE;
+
+        // Prioritaskan DroppedPoint jika ada di map aktif
+        if (activeDroppedPoint != null && activeDroppedPoint.getMapId() == currentMap.getMapId()
+                && activeDroppedPoint.canInteract(player)
+                && playerBounds.intersects(activeDroppedPoint.getInteractionBounds())) {
+            nearestInteractable = activeDroppedPoint;
+            bestDist = 0.0;
+        }
+
+        for (Interactable item : currentMap.getInteractables()) {
+            if (!item.canInteract(player)) {
+                continue;
+            }
+            Rectangle2D.Double ib = item.getInteractionBounds();
+            if (playerBounds.intersects(ib)) {
+                double dist = Math.abs(player.getCenterX() - ib.getCenterX());
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    nearestInteractable = item;
+                }
+            }
+        }
+
+        if (nearestInteractable != null && input.isActionJustPressed(GameAction.INTERACT)) {
+            nearestInteractable.interact(player, this);
+        }
+    }
+
     private void resolveMeleeCombat() {
-        // A. Serangan Melee / Phase Dash Pemain mengenai Musuh
         Rectangle2D.Double playerHitbox = player.getActiveMeleeHitbox();
         if (playerHitbox != null && player.isAlive()) {
             int attackId = player.getCurrentAttackId();
@@ -307,7 +400,6 @@ public class WorldManager implements WorldContext {
             }
         }
 
-        // B. Serangan Melee Musuh mengenai Pemain
         if (player.isAlive()) {
             Rectangle2D.Double playerBounds = player.getBounds();
             for (Enemy enemy : currentMap.getEnemies()) {
@@ -334,7 +426,6 @@ public class WorldManager implements WorldContext {
             p.checkWorldCollision(currentMap.getPlatforms(), currentMap.getWidth());
 
             if (p.isActive() && p.isFromPlayer()) {
-                // Proyektil / Charged Beam pemain mengenai musuh
                 Rectangle2D.Double pb = p.getBounds();
                 for (Enemy enemy : currentMap.getEnemies()) {
                     if (!enemy.isAlive() || p.hasHit(enemy)) continue;
@@ -351,7 +442,6 @@ public class WorldManager implements WorldContext {
                 }
             } else if (p.isActive() && !p.isFromPlayer() && player.isAlive()
                     && !p.hasHit(player) && p.getBounds().intersects(player.getBounds())) {
-                // Proyektil musuh mengenai pemain
                 if (!player.isInvincible()) {
                     int hpBefore = player.getHp();
                     player.takeDamage(p.getDamage(), p.getKnockbackX());
@@ -432,17 +522,50 @@ public class WorldManager implements WorldContext {
         }
     }
 
+    private double findSafeFloorY(GameMap map, double centerX, double fallbackFootY) {
+        double bestY = Double.MAX_VALUE;
+        for (Platform p : map.getPlatforms()) {
+            if (!p.isSolid() || p instanceof MovingPlatform || p instanceof SecurityGate) continue;
+            if (centerX >= p.getX() + 6 && centerX <= p.getX() + p.getWidth() - 6 && p.getY() >= fallbackFootY - 30) {
+                if (p.getY() < bestY) {
+                    bestY = p.getY();
+                }
+            }
+        }
+        return (bestY < Double.MAX_VALUE) ? bestY : fallbackFootY;
+    }
+
     private void handlePlayerDeath() {
-        String reason = player.didFallIntoPit()
-            ? String.format("JATUH KE JURANG LANGIT — Respawn di Uplink Node Sektor %d", checkpointMapId)
-            : "CONNECTION TERMINATED — Musuh Sektor Direset | Respawn Sektor " + checkpointMapId;
+        int deathMapId = currentMap.getMapId();
+        boolean fellInPit = player.didFallIntoPit();
+        double rawDropX = fellInPit ? player.getLastSafeX() : player.getX();
+        double rawDropY = fellInPit ? player.getLastSafeY() : player.getY();
+        double floorY = findSafeFloorY(currentMap, rawDropX + 18.0, rawDropY + player.getHeight());
+
+        int droppedSp = player.dropAllSkillPoints();
+        String msg;
+
+        if (droppedSp > 0) {
+            boolean overwroteOld = (activeDroppedPoint != null);
+            activeDroppedPoint = new DroppedPoint(deathMapId, rawDropX + 4.0, floorY - 34.0, droppedSp);
+            msg = overwroteOld
+                ? "CONNECTION TERMINATED — " + droppedSp + " SP jatuh di Sektor " + deathMapId + " (Data Core lama hangus!)"
+                : "CONNECTION TERMINATED — " + droppedSp + " SP terjatuh di Sektor " + deathMapId + " (Ambil sebelum mati lagi!)";
+        } else if (activeDroppedPoint != null) {
+            int lost = activeDroppedPoint.getAmount();
+            activeDroppedPoint = null;
+            msg = "CONNECTION TERMINATED — Data Core lama (" + lost + " SP) hangus permanen!";
+        } else {
+            msg = "CONNECTION TERMINATED — Respawn di Uplink Node Sektor " + checkpointMapId;
+        }
 
         inBossFight = false;
         projectiles.clear();
         floatingTexts.clear();
+        nearestInteractable = null;
         resetAllStandardEnemies();
 
-        showNotification(reason);
+        showNotification(msg);
         loadMap(checkpointMapId, checkpointSpawnX, checkpointSpawnY, false);
         player.respawnAt(checkpointSpawnX, checkpointSpawnY);
         camera.snapTo(player);
@@ -456,6 +579,7 @@ public class WorldManager implements WorldContext {
         this.currentMap = target;
         this.projectiles.clear();
         this.floatingTexts.clear();
+        this.nearestInteractable = null;
         this.camera.setMapBounds(currentMap.getWidth(), currentMap.getHeight());
 
         if (player != null) {
@@ -478,6 +602,14 @@ public class WorldManager implements WorldContext {
         }
     }
 
+    private void syncActiveCheckpointVisuals() {
+        for (Checkpoint cp : allCheckpoints) {
+            boolean isCurrent = (cp.getMapId() == checkpointMapId
+                && Math.abs(cp.getSpawnX() - checkpointSpawnX) < 5.0);
+            cp.setActiveNode(isCurrent);
+        }
+    }
+
     private void spawnFloatingText(double x, double y, String text, Color color, double life) {
         floatingTexts.add(new FloatingText(x, y, text, color, life));
     }
@@ -495,21 +627,51 @@ public class WorldManager implements WorldContext {
     }
 
     public void render(Graphics2D g2) {
+        render(g2, "E");
+    }
+
+    public void render(Graphics2D g2, String interactKeyLabel) {
         currentMap.renderBackground(g2, camera);
         currentMap.renderWorld(g2, camera);
+
+        if (activeDroppedPoint != null && activeDroppedPoint.getMapId() == currentMap.getMapId()) {
+            activeDroppedPoint.renderInteractable(g2, camera);
+        }
+
         if (player != null) {
             player.render(g2, camera);
         }
+
         for (Projectile p : projectiles) {
             p.render(g2, camera);
         }
 
-        // Render angka damage & perolehan SP melayang
+        // Angka damage & SP melayang
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         for (FloatingText ft : floatingTexts) {
             int alpha = (int) Math.max(0, Math.min(255, 255 * (ft.life / ft.maxLife)));
             g2.setColor(new Color(ft.color.getRed(), ft.color.getGreen(), ft.color.getBlue(), alpha));
             g2.drawString(ft.text, camera.worldToScreenX(ft.x), camera.worldToScreenY(ft.y));
+        }
+
+        // Prompt interaksi melayang di atas objek terdekat
+        if (nearestInteractable != null && player != null && player.isAlive()) {
+            Rectangle2D.Double ib = nearestInteractable.getInteractionBounds();
+            String label = "[" + interactKeyLabel + "] " + nearestInteractable.getPromptText();
+            g2.setFont(new Font("Consolas", Font.BOLD, 13));
+            int pillW = label.length() * 8 + 24;
+            int px = camera.worldToScreenX(ib.getCenterX()) - pillW / 2;
+            int py = camera.worldToScreenY(ib.y) - 34;
+
+            px = Math.max(12, Math.min(camera.getViewportWidth() - pillW - 12, px));
+            py = Math.max(118, py);
+
+            g2.setColor(new Color(11, 18, 33, 232));
+            g2.fillRect(px, py, pillW, 26);
+            g2.setColor(new Color(45, 212, 191));
+            g2.drawRect(px, py, pillW - 1, 25);
+            g2.setColor(new Color(240, 253, 250));
+            g2.drawString(label, px + 12, py + 17);
         }
     }
 
@@ -520,31 +682,62 @@ public class WorldManager implements WorldContext {
         this.checkpointMapId = mapId;
         this.checkpointSpawnX = spawnX;
         this.checkpointSpawnY = spawnY;
+        syncActiveCheckpointVisuals();
         if (player != null) {
             player.refillAtCheckpoint();
+            spawnFloatingText(player.getCenterX() - 48, player.getY() - 18, "FULL RESTORE", new Color(45, 212, 191), 1.2);
         }
         resetAllStandardEnemies();
-        showNotification("UPLINK NODE DISINKRONKAN — HP, ENERGI & REPAIR KIT PENUH");
+        showNotification("UPLINK NODE SEKTOR " + mapId + " DISINKRONKAN — HP, ENERGI & REPAIR KIT PENUH | MUSUH DIRESET");
     }
 
     @Override
-    public void collectDroppedPoints() {}
+    public void collectDroppedPoints() {
+        if (activeDroppedPoint == null || player == null) {
+            return;
+        }
+        int recovered = activeDroppedPoint.getAmount();
+        double fx = activeDroppedPoint.getX();
+        double fy = activeDroppedPoint.getY();
+        activeDroppedPoint = null;
+        player.addSkillPoints(recovered);
+        spawnFloatingText(fx - 20, fy - 16, "+" + recovered + " SP RECOVERED", new Color(250, 204, 21), 1.3);
+        showNotification("DATA CORE DIPULIHKAN: +" + recovered + " SKILL POINTS!");
+    }
 
     @Override
     public void openDialog(String speaker, String text) {
-        showNotification(speaker + ": " + text);
+        this.pendingDialogSpeaker = speaker;
+        this.pendingDialogText = text;
+        this.dialogRequested = true;
     }
 
     @Override
     public void openShop() {
-        showNotification("TECH-MERCHANT SHOP");
+        this.shopRequested = true;
     }
 
     @Override
-    public void unlockMap1Gate() { this.map1GateUnlocked = true; }
+    public void unlockMap1Gate() {
+        if (!map1GateUnlocked) {
+            this.map1GateUnlocked = true;
+            if (map1Gate != null) {
+                map1Gate.unlock();
+            }
+            showNotification("GERBANG SEKTOR 1 DIBUKA — OPERASI PENYUSUPAN DIMULAI!");
+        }
+    }
 
     @Override
-    public void unlockMap3Shortcut() { this.map3ShortcutUnlocked = true; }
+    public void unlockMap3Shortcut() {
+        if (!map3ShortcutUnlocked) {
+            this.map3ShortcutUnlocked = true;
+            if (map3ShortcutGate != null) {
+                map3ShortcutGate.unlock();
+            }
+            showNotification("SHORTCUT KORIDOR SEKTOR 3 TERBUKA PERMANEN!");
+        }
+    }
 
     @Override
     public void enterBossArena() { this.inBossFight = true; }
@@ -557,8 +750,27 @@ public class WorldManager implements WorldContext {
     @Override
     public void showNotification(String message) {
         this.notificationText = message;
-        this.notificationTimer = 2.8;
+        this.notificationTimer = 3.2;
     }
+
+    public boolean consumeDialogRequest() {
+        if (dialogRequested) {
+            dialogRequested = false;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean consumeShopRequest() {
+        if (shopRequested) {
+            shopRequested = false;
+            return true;
+        }
+        return false;
+    }
+
+    public String getPendingDialogSpeaker() { return pendingDialogSpeaker; }
+    public String getPendingDialogText() { return pendingDialogText; }
 
     @Override
     public boolean isMap1GateUnlocked() { return map1GateUnlocked; }
@@ -574,6 +786,7 @@ public class WorldManager implements WorldContext {
 
     public GameMap getCurrentMap() { return currentMap; }
     public PlayableCharacter getPlayer() { return player; }
+    public DroppedPoint getActiveDroppedPoint() { return activeDroppedPoint; }
     public List<Projectile> getProjectiles() { return projectiles; }
     public String getNotificationText() { return notificationText; }
     public boolean hasActiveNotification() { return notificationTimer > 0.0; }

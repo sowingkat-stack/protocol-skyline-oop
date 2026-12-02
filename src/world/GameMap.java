@@ -58,6 +58,11 @@ public class GameMap {
     public void addInteractable(Interactable interactable) { interactables.add(interactable); }
     public void addEnemy(Enemy enemy) { enemies.add(enemy); }
 
+    public void addGate(SecurityGate gate) {
+        platforms.add(gate);
+        interactables.add(gate);
+    }
+
     public void resetEnemies() {
         for (Enemy enemy : enemies) {
             enemy.resetToSpawn();
@@ -91,6 +96,9 @@ public class GameMap {
             if (hazard instanceof LaserTrap) {
                 ((LaserTrap) hazard).update(dt);
             }
+        }
+        for (Interactable item : interactables) {
+            item.updateInteractable(dt);
         }
     }
 
@@ -156,6 +164,10 @@ public class GameMap {
             if (hazard instanceof LaserTrap) {
                 ((LaserTrap) hazard).render(g2, camera);
             }
+        }
+
+        for (Interactable item : interactables) {
+            item.renderInteractable(g2, camera);
         }
 
         for (Enemy enemy : enemies) {
