@@ -1,6 +1,9 @@
 package main;
 
+import core.Camera;
 import core.InputHandler;
+import world.MovingPlatform;
+import world.Platform;
 
 import javax.swing.JPanel;
 import java.awt.Color;
@@ -12,6 +15,8 @@ import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
 
 public class GamePanel extends JPanel implements Runnable {
 
@@ -30,14 +35,22 @@ public class GamePanel extends JPanel implements Runnable {
     private volatile boolean running = false;
 
     private final InputHandler input;
-    private GameState currentState = GameState.MAIN_MENU;
+    private final Camera camera;
+    private GameState currentState = GameState.PLAYING;
+
+    // Preview objek Step 2 (akan diganti WorldManager & PlayableCharacter di Step 3-4)
+    private final List<Platform> previewPlatforms = new ArrayList<>();
+    private double cameraProbeX = 200.0;
+    private final double previewMapWidth = 2400.0;
 
     private int currentFps = 0;
-    private int justPressedCounter = 0;
-    private String lastActionLog = "Belum ada aksi";
 
     public GamePanel() {
         this.input = new InputHandler();
+        this.camera = new Camera(SCREEN_WIDTH, SCREEN_HEIGHT);
+        this.camera.setMapBounds(previewMapWidth, SCREEN_HEIGHT);
+
+        initStep2PreviewWorld();
 
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(BG_DARK);
@@ -51,6 +64,14 @@ public class GamePanel extends JPanel implements Runnable {
                 input.resetAllKeys();
             }
         });
+    }
+
+    private void initStep2PreviewWorld() {
+        previewPlatforms.add(new Platform(0, 600, 620, 120));
+        previewPlatforms.add(new MovingPlatform(700, 560, 180, 24, 1020, 560, 130));
+        previewPlatforms.add(new Platform(1240, 540, 420, 180));
+        previewPlatforms.add(new MovingPlatform(1720, 520, 160, 24, 1720, 320, 110));
+        previewPlatforms.add(new Platform(1940, 360, 460, 360));
     }
 
     public void startGameLoop() {
@@ -107,35 +128,37 @@ public class GamePanel extends JPanel implements Runnable {
     private void update(double dt) {
         input.update();
 
-        if (currentState == GameState.MAIN_MENU && input.isKeyJustPressed(KeyEvent.VK_ENTER)) {
-            currentState = GameState.PLAYING;
-            recordAction("ENTER -> Masuk ke PLAYING");
-        } else if (currentState == GameState.PLAYING && input.isKeyJustPressed(KeyEvent.VK_ESCAPE)) {
+        if (currentState == GameState.PLAYING && input.isKeyJustPressed(KeyEvent.VK_ESCAPE)) {
             currentState = GameState.PAUSED;
-            recordAction("ESC -> PAUSED");
+            return;
         } else if (currentState == GameState.PAUSED && input.isKeyJustPressed(KeyEvent.VK_ESCAPE)) {
             currentState = GameState.PLAYING;
-            recordAction("ESC -> RESUME PLAYING");
-        } else if (currentState == GameState.PAUSED && input.isKeyJustPressed(KeyEvent.VK_ENTER)) {
-            currentState = GameState.MAIN_MENU;
-            recordAction("ENTER -> Kembali ke MAIN_MENU");
+            return;
         }
 
-        int[] actionKeys = {
-            KeyEvent.VK_SPACE, KeyEvent.VK_J, KeyEvent.VK_K,
-            KeyEvent.VK_SHIFT, KeyEvent.VK_L, KeyEvent.VK_Q,
-            KeyEvent.VK_H, KeyEvent.VK_E
-        };
-        for (int key : actionKeys) {
-            if (input.isKeyJustPressed(key)) {
-                recordAction("JustPressed: " + KeyEvent.getKeyText(key));
-            }
+        if (currentState != GameState.PLAYING) {
+            return;
         }
-    }
 
-    private void recordAction(String message) {
-        justPressedCounter++;
-        lastActionLog = "#" + justPressedCounter + "  " + message;
+        // Kontrol probe kamera Step 2 untuk menguji smooth tracking & clamping
+        double probeSpeed = 520.0;
+        if (input.isKeyDown(KeyEvent.VK_A)) {
+            cameraProbeX -= probeSpeed * dt;
+        }
+        if (input.isKeyDown(KeyEvent.VK_D)) {
+            cameraProbeX += probeSpeed * dt;
+        }
+        cameraProbeX = Math.max(20.0, Math.min(previewMapWidth - 20.0, cameraProbeX));
+
+        if (input.isKeyJustPressed(KeyEvent.VK_K)) {
+            camera.triggerShake(8.0, 0.25);
+        }
+
+        for (Platform platform : previewPlatforms) {
+            platform.update(dt);
+        }
+
+        camera.followPoint(cameraProbeX, 420.0, dt);
     }
 
     @Override
@@ -152,113 +175,67 @@ public class GamePanel extends JPanel implements Runnable {
             RenderingHints.VALUE_ANTIALIAS_OFF
         );
 
-        drawDiagnosticScreen(g2);
+        drawStep2Preview(g2);
 
         g2.dispose();
     }
 
-    private void drawDiagnosticScreen(Graphics2D g2) {
+    private void drawStep2Preview(Graphics2D g2) {
         g2.setColor(BG_DARK);
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
+        // Parallax grid latar dunia Stratos-01
         g2.setColor(GRID_LINE);
-        for (int x = 0; x < SCREEN_WIDTH; x += 40) {
+        int offsetX = (int) -(camera.getX() * 0.4) % 48;
+        for (int x = offsetX; x < SCREEN_WIDTH; x += 48) {
             g2.drawLine(x, 0, x, SCREEN_HEIGHT);
         }
-        for (int y = 0; y < SCREEN_HEIGHT; y += 40) {
+        for (int y = 0; y < SCREEN_HEIGHT; y += 48) {
             g2.drawLine(0, y, SCREEN_WIDTH, y);
         }
 
+        // Render seluruh platform lewat Camera
+        for (Platform platform : previewPlatforms) {
+            platform.render(g2, camera);
+        }
+
+        // Penanda probe kamera
+        int px = camera.worldToScreenX(cameraProbeX);
+        int py = camera.worldToScreenY(420.0);
         g2.setColor(CYAN_ACCENT);
-        g2.fillRect(60, 50, 6, 68);
+        g2.drawRect(px - 18, py - 18, 36, 36);
+        g2.drawLine(px - 26, py, px + 26, py);
+        g2.drawLine(px, py - 26, px, py + 26);
 
-        g2.setFont(new Font("Consolas", Font.BOLD, 34));
-        g2.setColor(TEXT_LIGHT);
-        g2.drawString("PROTOCOL: SKYLINE", 82, 84);
-
-        g2.setFont(new Font("Consolas", Font.PLAIN, 16));
+        // Info HUD Diagnostik Step 2
+        g2.setColor(new Color(15, 28, 48, 220));
+        g2.fillRect(20, 20, 610, 108);
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("STEP 1 DIAGNOSTIC  |  WINDOW 1280x720  |  FIXED 60 FPS LOOP", 82, 112);
-
-        g2.setColor(new Color(15, 28, 48));
-        g2.fillRect(60, 150, 540, 170);
-        g2.setColor(CYAN_ACCENT);
-        g2.drawRect(60, 150, 540, 170);
-
-        g2.setFont(new Font("Consolas", Font.BOLD, 18));
-        g2.setColor(TEXT_LIGHT);
-        g2.drawString("FPS Real-Time  : " + currentFps + " FPS", 84, 192);
-        g2.drawString("Active State   : " + currentState.name(), 84, 228);
-
-        g2.setFont(new Font("Consolas", Font.PLAIN, 15));
-        g2.setColor(TEXT_MUTED);
-        g2.drawString("Edge-Trigger   : " + lastActionLog, 84, 266);
-        g2.drawString("Uji State      : [ENTER] Main Menu <-> Playing | [ESC] Pause", 84, 298);
+        g2.drawRect(20, 20, 610, 108);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 16));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString("STEP 2: OOP CONTRACTS + CAMERA + MOVING PLATFORM  |  " + currentFps + " FPS", 36, 48);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 14));
+        g2.setColor(TEXT_MUTED);
+        g2.drawString(
+            String.format("Camera X: %.1f / %.0f   |   Probe X: %.1f",
+                camera.getX(), camera.getMapWidth() - SCREEN_WIDTH, cameraProbeX),
+            36, 76
+        );
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("LIVE INPUT MONITOR (Tahan tombol untuk cek multi-key):", 60, 375);
-
-        int[] keys = {
-            KeyEvent.VK_A, KeyEvent.VK_D, KeyEvent.VK_SPACE,
-            KeyEvent.VK_J, KeyEvent.VK_K, KeyEvent.VK_SHIFT,
-            KeyEvent.VK_L, KeyEvent.VK_Q, KeyEvent.VK_H,
-            KeyEvent.VK_E, KeyEvent.VK_ESCAPE, KeyEvent.VK_ENTER
-        };
-        String[] labels = {
-            "A", "D", "SPACE",
-            "J", "K", "SHIFT",
-            "L", "Q", "H",
-            "E", "ESC", "ENTER"
-        };
-
-        int startX = 60;
-        int startY = 400;
-        int boxW = 140;
-        int boxH = 54;
-        int gap = 16;
-
-        for (int i = 0; i < keys.length; i++) {
-            int col = i % 6;
-            int row = i / 6;
-            int bx = startX + col * (boxW + gap);
-            int by = startY + row * (boxH + gap);
-
-            boolean down = input.isKeyDown(keys[i]);
-            g2.setColor(down ? CYAN_ACCENT : new Color(18, 30, 52));
-            g2.fillRect(bx, by, boxW, boxH);
-            g2.setColor(down ? Color.WHITE : new Color(51, 65, 85));
-            g2.drawRect(bx, by, boxW, boxH);
-
-            g2.setFont(new Font("Consolas", Font.BOLD, 16));
-            g2.setColor(down ? BG_DARK : TEXT_LIGHT);
-            g2.drawString(labels[i], bx + 18, by + 33);
-        }
+        g2.drawString("[A/D] Geser Kamera & Cek Clamping   |   [K] Tes Screen Shake   |   [ESC] Pause", 36, 104);
 
         if (currentState == GameState.PAUSED) {
-            g2.setColor(new Color(0, 0, 0, 170));
+            g2.setColor(new Color(0, 0, 0, 165));
             g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-
-            g2.setColor(RED_ACCENT);
-            g2.drawRect(440, 270, 400, 160);
-            g2.setColor(new Color(15, 23, 42, 235));
-            g2.fillRect(441, 271, 398, 158);
-
             g2.setFont(new Font("Consolas", Font.BOLD, 30));
             g2.setColor(RED_ACCENT);
-            g2.drawString("OPERATION PAUSED", 495, 335);
-
-            g2.setFont(new Font("Consolas", Font.PLAIN, 15));
-            g2.setColor(TEXT_LIGHT);
-            g2.drawString("[ESC] Resume   |   [ENTER] Main Menu", 488, 385);
+            g2.drawString("PAUSED  —  Tekan [ESC] untuk lanjut", 355, 365);
         }
     }
 
-    public GameState getCurrentState() {
-        return currentState;
-    }
-
-    public void setCurrentState(GameState currentState) {
-        this.currentState = currentState;
-    }
+    public GameState getCurrentState() { return currentState; }
+    public void setCurrentState(GameState currentState) { this.currentState = currentState; }
 }
