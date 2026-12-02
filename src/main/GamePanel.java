@@ -6,6 +6,7 @@ import core.GameAction;
 import core.InputHandler;
 import core.WorldManager;
 import core.XboxControllerReader.XboxInput;
+import entity.enemy.Boss;
 import entity.player.CyberVanguard;
 import entity.player.PlayableCharacter;
 import world.DroppedPoint;
@@ -49,6 +50,10 @@ public class GamePanel extends JPanel implements Runnable {
 
     private int currentFps = 0;
 
+    // Trailing Boss HP Bar animation
+    private double bossTrailRatio = 1.0;
+    private Boss lastTrackedBoss = null;
+
     // State Menu Custom Control Mapping (Pause)
     private boolean controlsMenuOpen = false;
     private int selectedRow = 0;
@@ -60,7 +65,7 @@ public class GamePanel extends JPanel implements Runnable {
     private String activeDialogText = "";
 
     // State Tech-Merchant Shop
-    private int shopSelectedIndex = 0; // 0: HP, 1: ATK, 2: Repair Kit, 3: Close
+    private int shopSelectedIndex = 0;
     private String shopFeedback = "Pilih modul peningkatan lalu tekan [ENTER / A / Klik].";
     private Color shopFeedbackColor = CYAN_ACCENT;
 
@@ -195,7 +200,20 @@ public class GamePanel extends JPanel implements Runnable {
 
             worldManager.update(dt, input);
 
-            // Tangkap permintaan overlay Dialog atau Shop dari WorldManager
+            // Animasi trailing bar HP Boss
+            Boss boss = worldManager.getActiveBoss();
+            if (boss != lastTrackedBoss) {
+                lastTrackedBoss = boss;
+                bossTrailRatio = (boss != null) ? ((double) boss.getHp() / boss.getMaxHp()) : 1.0;
+            } else if (boss != null) {
+                double hpRatio = Math.max(0.0, (double) boss.getHp() / boss.getMaxHp());
+                if (bossTrailRatio > hpRatio) {
+                    bossTrailRatio = Math.max(hpRatio, bossTrailRatio - dt * 0.45);
+                } else {
+                    bossTrailRatio = hpRatio;
+                }
+            }
+
             if (worldManager.consumeDialogRequest()) {
                 activeDialogSpeaker = worldManager.getPendingDialogSpeaker();
                 activeDialogText = worldManager.getPendingDialogText();
@@ -450,6 +468,7 @@ public class GamePanel extends JPanel implements Runnable {
 
         worldManager.render(g2, interactKey);
         drawHud(g2);
+        drawBossHealthBar(g2);
 
         if (currentState == GameState.DIALOG) {
             drawDialogOverlay(g2, interactKey);
@@ -464,6 +483,59 @@ public class GamePanel extends JPanel implements Runnable {
         }
 
         g2.dispose();
+    }
+
+    private void drawBossHealthBar(Graphics2D g2) {
+        Boss boss = worldManager.getActiveBoss();
+        if (boss == null || !boss.isAlive()) {
+            return;
+        }
+
+        int barW = 700;
+        int barH = 20;
+        int bx = (SCREEN_WIDTH - barW) / 2;
+        int by = SCREEN_HEIGHT - 64;
+
+        // Panel gelap belakang Boss Bar
+        g2.setColor(new Color(9, 13, 24, 225));
+        g2.fillRect(bx - 16, by - 32, barW + 32, 64);
+        g2.setColor(boss.getPhase() == 2 ? new Color(239, 68, 68) : new Color(148, 163, 184));
+        g2.drawRect(bx - 16, by - 32, barW + 32, 64);
+
+        // Nama Boss & Indikator Fase
+        g2.setFont(new Font("Consolas", Font.BOLD, 15));
+        g2.setColor(boss.getPhase() == 2 ? new Color(252, 165, 165) : TEXT_LIGHT);
+        String phaseTag = boss.getPhase() == 2 ? "  [OVERDRIVE]" : "";
+        g2.drawString(boss.getBossTitle() + phaseTag, bx, by - 10);
+
+        String hpText = boss.getHp() + " / " + boss.getMaxHp();
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.setColor(AMBER_ACCENT);
+        g2.drawString(hpText, bx + barW - hpText.length() * 8, by - 10);
+
+        // Track latar
+        g2.setColor(new Color(30, 20, 32));
+        g2.fillRect(bx, by, barW, barH);
+
+        // Trailing damage bar (kuning-oranye memudar lambat)
+        int trailW = (int) Math.round(barW * Math.max(0.0, Math.min(1.0, bossTrailRatio)));
+        g2.setColor(new Color(245, 158, 11));
+        g2.fillRect(bx, by, trailW, barH);
+
+        // Bar HP utama
+        double hpRatio = Math.max(0.0, Math.min(1.0, (double) boss.getHp() / boss.getMaxHp()));
+        int fillW = (int) Math.round(barW * hpRatio);
+        g2.setColor(boss.getPhase() == 2 ? new Color(220, 38, 38) : new Color(185, 28, 28));
+        g2.fillRect(bx, by, fillW, barH);
+
+        // Sorotan tipis atas & garis pemisah 50%
+        g2.setColor(new Color(254, 202, 202, 120));
+        g2.fillRect(bx, by, fillW, 4);
+        g2.setColor(new Color(250, 204, 21, 180));
+        g2.fillRect(bx + barW / 2 - 1, by, 2, barH);
+
+        g2.setColor(new Color(248, 113, 113));
+        g2.drawRect(bx, by, barW - 1, barH - 1);
     }
 
     private void drawHud(Graphics2D g2) {
@@ -617,7 +689,6 @@ public class GamePanel extends JPanel implements Runnable {
             + "  |  ATK: " + player.getAttackDamage() + "  |  Repair Kit Cap: " + player.getMaxRepairKits(),
             px + 30, py + 74);
 
-        // 3 Baris Upgrade
         int rowStartY = py + 115;
         int rowH = 74;
 
@@ -661,7 +732,6 @@ public class GamePanel extends JPanel implements Runnable {
             g2.drawString(costLabel, px + pw - 145, ry + 38);
         }
 
-        // Tombol Tutup
         int closeY = rowStartY + 3 * rowH + 10;
         boolean closeSel = (shopSelectedIndex == 3);
         g2.setColor(closeSel ? new Color(15, 118, 110) : new Color(30, 41, 59));
@@ -672,7 +742,6 @@ public class GamePanel extends JPanel implements Runnable {
         g2.setColor(TEXT_LIGHT);
         g2.drawString("[ESC / B] Tutup Terminal", px + 276, closeY + 25);
 
-        // Pesan Feedback
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(shopFeedbackColor);
         g2.drawString(shopFeedback, px + 30, py + ph - 22);
