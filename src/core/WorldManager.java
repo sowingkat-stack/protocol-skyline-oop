@@ -1046,14 +1046,17 @@ public class WorldManager implements WorldContext {
             Rectangle2D.Double ib = nearestInteractable.getInteractionBounds();
             String label = "[" + interactKeyLabel + "] " + nearestInteractable.getPromptText();
             g2.setFont(new Font("Consolas", Font.BOLD, 13));
-            int pillW = label.length() * 8 + 24;
+            int pillW = g2.getFontMetrics().stringWidth(label) + 24;
+
+            // Objek setinggi ruangan (seperti FogGate Sektor 4) menambatkan prompt di atas kepala pemain
+            double anchorY = (ib.height > 180.0) ? Math.max(ib.y, player.getY() - 12.0) : ib.y;
             int px = camera.worldToScreenX(ib.getCenterX()) - pillW / 2;
-            int py = camera.worldToScreenY(ib.y) - 34;
+            int py = camera.worldToScreenY(anchorY) - 34;
 
-            px = Math.max(12, Math.min(camera.getViewportWidth() - pillW - 12, px));
-            py = Math.max(118, py);
+            px = Math.max(18, Math.min(camera.getViewportWidth() - pillW - 18, px));
+            py = Math.max(196, py);
 
-            g2.setColor(new Color(11, 18, 33, 232));
+            g2.setColor(new Color(11, 18, 33, 236));
             g2.fillRect(px, py, pillW, 26);
             g2.setColor(currentMap.getSkylineAccent());
             g2.drawRect(px, py, pillW - 1, 25);
