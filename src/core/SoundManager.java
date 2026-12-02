@@ -10,8 +10,7 @@ import java.util.Random;
 
 /**
  * Software Audio Mixer & Cyberpunk Synthesizer murni Java SE (javax.sound.sampled).
- * Menggabungkan BGM prosedural dinamis + 24 SFX berlapis ke satu SourceDataLine
- * agar bebas lag, bebas exhaust audio line, dan tanpa aset file eksternal.
+ * Mendukung BGM dinamis unik per Sektor (Sektor 1-4, Menu, Boss, Victory) + 28 SFX prosedural.
  */
 public class SoundManager {
 
@@ -39,6 +38,7 @@ public class SoundManager {
         CHECKPOINT,
         PICKUP_SP,
         GATE_OPEN,
+        SECTOR_TRANSITION,
         PLAYER_DEATH,
         UI_MOVE,
         UI_CONFIRM,
@@ -49,12 +49,15 @@ public class SoundManager {
         NONE,
         MENU,
         EXPLORE,
+        EXPLORE_S2,
+        EXPLORE_S3,
+        SANCTUM_S4,
         BOSS,
         VICTORY
     }
 
     private static final float SAMPLE_RATE = 44100.0f;
-    private static final int BUFFER_SAMPLES = 1024; // ~23.2 ms latensi rendah
+    private static final int BUFFER_SAMPLES = 1024;
     private static final int MAX_VOICES = 20;
 
     private static final SoundManager INSTANCE = new SoundManager();
@@ -98,10 +101,10 @@ public class SoundManager {
     private double kickEnv = 0.0;
     private double snareEnv = 0.0;
     private double hatEnv = 0.0;
-    private double bgmGainSmooth = 0.22;
+    private double bgmGainSmooth = 0.20;
     private final Random bgmNoise = new Random(42);
 
-    // Pola Nada MIDI (0 = rest)
+    // MENU (D minor atmospheric)
     private static final int[] MENU_ARP = {
         62, 65, 69, 72, 69, 65, 62, 0,
         58, 62, 65, 69, 65, 62, 58, 0,
@@ -110,19 +113,58 @@ public class SoundManager {
     };
     private static final int[] MENU_BASS = { 38, 34, 36, 33 };
 
-    private static final int[] EXPLORE_BASS = {
+    // SEKTOR 1: Zona Pendaratan (D minor — Open Sky Synthwave)
+    private static final int[] S1_BASS = {
         38, 38, 50, 38, 38, 38, 50, 45,
         34, 34, 46, 34, 36, 36, 48, 36,
         38, 38, 50, 38, 41, 41, 53, 41,
         36, 36, 48, 36, 33, 33, 45, 33
     };
-    private static final int[] EXPLORE_ARP = {
+    private static final int[] S1_ARP = {
         62, 0, 65, 0, 69, 0, 65, 69,
         62, 0, 70, 0, 67, 0, 64, 0,
         62, 0, 65, 0, 69, 0, 72, 0,
         67, 0, 64, 0, 61, 0, 64, 0
     };
 
+    // SEKTOR 2: Distrik Transisi (F minor — Punchy Industrial Groove)
+    private static final int[] S2_BASS = {
+        41, 0, 41, 53, 41, 44, 41, 48,
+        37, 0, 37, 49, 39, 0, 39, 51,
+        41, 0, 41, 53, 44, 44, 48, 44,
+        39, 39, 51, 39, 36, 0, 48, 39
+    };
+    private static final int[] S2_ARP = {
+        65, 68, 0, 72, 68, 0, 75, 72,
+        61, 65, 0, 68, 63, 67, 0, 70,
+        65, 68, 72, 0, 75, 72, 68, 0,
+        63, 0, 67, 70, 72, 0, 67, 65
+    };
+
+    // SEKTOR 3: Koridor Menara Kendali (C# minor — High-Tension Infiltration)
+    private static final int[] S3_BASS = {
+        37, 37, 49, 37, 40, 37, 44, 37,
+        37, 37, 49, 37, 42, 40, 39, 37,
+        33, 33, 45, 33, 35, 35, 47, 35,
+        37, 37, 44, 37, 36, 36, 48, 36
+    };
+    private static final int[] S3_ARP = {
+        61, 64, 68, 73, 68, 64, 61, 68,
+        61, 64, 71, 73, 71, 68, 64, 61,
+        57, 61, 64, 69, 59, 63, 66, 71,
+        61, 64, 68, 73, 72, 68, 64, 63
+    };
+
+    // SEKTOR 4: Ruang Kendali Utama (Pre-Boss Ominous Reactor Drone)
+    private static final int[] S4_BASS = { 33, 33, 34, 32 };
+    private static final int[] S4_ARP = {
+        57, 0, 0, 0, 64, 0, 0, 0,
+        58, 0, 0, 0, 64, 0, 0, 0,
+        57, 0, 0, 0, 65, 0, 0, 0,
+        56, 0, 0, 0, 63, 0, 0, 0
+    };
+
+    // BOSS (E minor industrial tempo cepat)
     private static final int[] BOSS_BASS = {
         40, 40, 52, 40, 41, 40, 43, 40,
         40, 40, 52, 40, 46, 45, 43, 41,
@@ -136,6 +178,7 @@ public class SoundManager {
         65, 69, 72, 77, 72, 69, 63, 67
     };
 
+    // VICTORY (C major heroic)
     private static final int[] VICTORY_BASS = { 36, 43, 45, 41 };
     private static final int[] VICTORY_ARP = {
         60, 64, 67, 72, 76, 72, 67, 64,
@@ -202,14 +245,8 @@ public class SoundManager {
         this.ducked = ducked;
     }
 
-    public void toggleMute() {
-        this.muted = !this.muted;
-    }
-
-    public void toggleBgm() {
-        this.bgmEnabled = !this.bgmEnabled;
-    }
-
+    public void toggleMute() { this.muted = !this.muted; }
+    public void toggleBgm() { this.bgmEnabled = !this.bgmEnabled; }
     public boolean isMuted() { return muted; }
     public boolean isBgmEnabled() { return bgmEnabled; }
 
@@ -223,10 +260,6 @@ public class SoundManager {
             }
         }
     }
-
-    // =========================================================================
-    // MIXER THREAD (1 SourceDataLine -> Zero Clip Exhaustion, ~23ms Latency)
-    // =========================================================================
 
     private void startMixerThread() {
         try {
@@ -269,7 +302,7 @@ public class SoundManager {
 
             double targetBgmGain = (muted || !bgmEnabled || activeSynthTrack == BgmTrack.NONE)
                 ? 0.0
-                : (ducked ? 0.09 : (activeSynthTrack == BgmTrack.BOSS ? 0.24 : 0.20));
+                : (ducked ? 0.08 : (activeSynthTrack == BgmTrack.BOSS ? 0.24 : 0.20));
 
             for (int i = 0; i < BUFFER_SAMPLES; i++) {
                 bgmGainSmooth += (targetBgmGain - bgmGainSmooth) * 0.0025;
@@ -292,7 +325,6 @@ public class SoundManager {
                     }
                 }
 
-                // Soft-clipping hangat agar tidak pernah pecah/crackling
                 double clipped = Math.tanh(mix * 1.15);
                 short pcm = (short) Math.max(-32767, Math.min(32767, (int) Math.round(clipped * 32000.0)));
                 byteBuf[i * 2] = (byte) (pcm & 0xFF);
@@ -307,15 +339,18 @@ public class SoundManager {
         }
     }
 
-    // =========================================================================
-    // REAL-TIME CYBERPUNK BGM SYNTHESIZER
-    // =========================================================================
-
     private double nextBgmSample(BgmTrack track) {
-        double bpm = (track == BgmTrack.BOSS) ? 138.0
-                   : (track == BgmTrack.EXPLORE ? 116.0
-                   : (track == BgmTrack.VICTORY ? 112.0 : 94.0));
-        double samplesPerStep = (SAMPLE_RATE * 60.0) / (bpm * 4.0); // 16th note
+        double bpm;
+        switch (track) {
+            case BOSS: bpm = 138.0; break;
+            case EXPLORE_S3: bpm = 128.0; break;
+            case EXPLORE_S2: bpm = 122.0; break;
+            case EXPLORE: bpm = 112.0; break;
+            case VICTORY: bpm = 112.0; break;
+            case SANCTUM_S4: bpm = 86.0; break;
+            default: bpm = 94.0; break;
+        }
+        double samplesPerStep = (SAMPLE_RATE * 60.0) / (bpm * 4.0);
 
         if (bgmStepSampleAccum <= 0.0) {
             triggerBgmStep(track, bgmStep);
@@ -326,32 +361,32 @@ public class SoundManager {
 
         double sample = 0.0;
 
-        // 1. Sub / Synthwave Bass (filtered saw + sine sub)
         if (bassEnv > 0.001) {
             bassPhase += currentBassFreq / SAMPLE_RATE;
             if (bassPhase >= 1.0) bassPhase -= 1.0;
             double saw = 2.0 * bassPhase - 1.0;
             double sub = Math.sin(2.0 * Math.PI * bassPhase);
             double rawBass = saw * 0.65 + sub * 0.55;
-            double cutoff = (track == BgmTrack.BOSS) ? 0.19 : 0.13;
+            double cutoff = (track == BgmTrack.BOSS || track == BgmTrack.EXPLORE_S3) ? 0.19
+                          : (track == BgmTrack.SANCTUM_S4 ? 0.08 : 0.13);
             bassFilter += cutoff * (rawBass - bassFilter);
             sample += bassFilter * bassEnv * 0.55;
-            bassEnv *= (track == BgmTrack.MENU) ? 0.99975 : 0.99935;
+            bassEnv *= (track == BgmTrack.MENU || track == BgmTrack.SANCTUM_S4) ? 0.99980 : 0.99935;
         }
 
-        // 2. Cyber Arpeggio / Lead (triangle + subtle pulse)
         if (arpEnv > 0.001) {
             arpPhase += currentArpFreq / SAMPLE_RATE;
             if (arpPhase >= 1.0) arpPhase -= 1.0;
             double tri = 4.0 * Math.abs(arpPhase - 0.5) - 1.0;
             double pulse = (arpPhase < 0.35) ? 1.0 : -1.0;
-            double lead = (track == BgmTrack.BOSS) ? (tri * 0.55 + pulse * 0.45) : (tri * 0.80 + pulse * 0.20);
+            double lead = (track == BgmTrack.BOSS || track == BgmTrack.EXPLORE_S3)
+                ? (tri * 0.50 + pulse * 0.50) : (tri * 0.80 + pulse * 0.20);
             sample += lead * arpEnv * 0.26;
-            arpEnv *= (track == BgmTrack.MENU || track == BgmTrack.VICTORY) ? 0.99965 : 0.99920;
+            arpEnv *= (track == BgmTrack.MENU || track == BgmTrack.VICTORY || track == BgmTrack.SANCTUM_S4)
+                ? 0.99968 : 0.99920;
         }
 
-        // 3. Atmospheric Synth Pad (khusus Menu & Victory)
-        if (track == BgmTrack.MENU || track == BgmTrack.VICTORY) {
+        if (track == BgmTrack.MENU || track == BgmTrack.VICTORY || track == BgmTrack.SANCTUM_S4) {
             padPhase1 += padFreq1 / SAMPLE_RATE;
             padPhase2 += padFreq2 / SAMPLE_RATE;
             padPhase3 += padFreq3 / SAMPLE_RATE;
@@ -361,10 +396,9 @@ public class SoundManager {
             double pad = (Math.sin(2.0 * Math.PI * padPhase1)
                         + Math.sin(2.0 * Math.PI * padPhase2) * 0.85
                         + Math.sin(2.0 * Math.PI * padPhase3) * 0.75) / 3.0;
-            sample += pad * 0.28;
+            sample += pad * (track == BgmTrack.SANCTUM_S4 ? 0.36 : 0.28);
         }
 
-        // 4. Kick Drum
         if (kickEnv > 0.002) {
             double kFreq = 42.0 + 105.0 * kickEnv * kickEnv;
             kickPhase += kFreq / SAMPLE_RATE;
@@ -373,14 +407,12 @@ public class SoundManager {
             kickEnv *= 0.9986;
         }
 
-        // 5. Snare / Industrial Clap
         if (snareEnv > 0.002) {
             double n = bgmNoise.nextDouble() * 2.0 - 1.0;
             sample += n * snareEnv * 0.32;
             snareEnv *= 0.9982;
         }
 
-        // 6. Hi-Hat
         if (hatEnv > 0.002) {
             double n = bgmNoise.nextDouble() * 2.0 - 1.0;
             sample += n * hatEnv * 0.14;
@@ -393,8 +425,7 @@ public class SoundManager {
     private void triggerBgmStep(BgmTrack track, int step) {
         if (track == BgmTrack.MENU) {
             if (step % 8 == 0) {
-                int chordIdx = (step / 8) % MENU_BASS.length;
-                int root = MENU_BASS[chordIdx];
+                int root = MENU_BASS[(step / 8) % MENU_BASS.length];
                 currentBassFreq = midiToFreq(root);
                 bassEnv = 0.85;
                 padFreq1 = midiToFreq(root + 12);
@@ -402,32 +433,50 @@ public class SoundManager {
                 padFreq3 = midiToFreq(root + 19);
             }
             int note = MENU_ARP[step % MENU_ARP.length];
-            if (note > 0) {
-                currentArpFreq = midiToFreq(note);
-                arpEnv = 0.65;
-            }
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.65; }
             if (step % 8 == 0) kickEnv = 0.45;
         } else if (track == BgmTrack.EXPLORE) {
-            currentBassFreq = midiToFreq(EXPLORE_BASS[step % EXPLORE_BASS.length]);
-            bassEnv = (step % 2 == 0) ? 0.92 : 0.65;
-
-            int note = EXPLORE_ARP[step % EXPLORE_ARP.length];
-            if (note > 0) {
-                currentArpFreq = midiToFreq(note);
-                arpEnv = 0.72;
+            currentBassFreq = midiToFreq(S1_BASS[step % S1_BASS.length]);
+            bassEnv = (step % 2 == 0) ? 0.88 : 0.58;
+            int note = S1_ARP[step % S1_ARP.length];
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.70; }
+            if (step % 4 == 0) kickEnv = 0.76;
+            if (step % 8 == 4) snareEnv = 0.58;
+            if (step % 2 == 1) hatEnv = 0.48;
+        } else if (track == BgmTrack.EXPLORE_S2) {
+            int b = S2_BASS[step % S2_BASS.length];
+            if (b > 0) { currentBassFreq = midiToFreq(b); bassEnv = 0.95; }
+            int note = S2_ARP[step % S2_ARP.length];
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.76; }
+            if (step % 4 == 0 || step % 16 == 10) kickEnv = 0.88;
+            if (step % 8 == 4) snareEnv = 0.75;
+            hatEnv = (step % 2 == 1) ? 0.68 : 0.28;
+        } else if (track == BgmTrack.EXPLORE_S3) {
+            currentBassFreq = midiToFreq(S3_BASS[step % S3_BASS.length]);
+            bassEnv = (step % 2 == 0) ? 0.94 : 0.70;
+            int note = S3_ARP[step % S3_ARP.length];
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.72; }
+            if (step % 4 == 0 || step % 16 == 14) kickEnv = 0.84;
+            if (step % 8 == 4) snareEnv = 0.70;
+            hatEnv = (step % 2 == 0) ? 0.35 : 0.65;
+        } else if (track == BgmTrack.SANCTUM_S4) {
+            if (step % 8 == 0) {
+                int root = S4_BASS[(step / 8) % S4_BASS.length];
+                currentBassFreq = midiToFreq(root);
+                bassEnv = 0.95;
+                padFreq1 = midiToFreq(root + 12);
+                padFreq2 = midiToFreq(root + 18); // Tritone / ominous sanctum tension
+                padFreq3 = midiToFreq(root + 19);
             }
-            if (step % 4 == 0) kickEnv = 0.82;
-            if (step % 8 == 4) snareEnv = 0.65;
-            if (step % 2 == 1) hatEnv = 0.55;
+            int note = S4_ARP[step % S4_ARP.length];
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.52; }
+            // Detak jantung reaktor pelan
+            if (step % 8 == 0 || step % 8 == 2) kickEnv = (step % 8 == 0) ? 0.78 : 0.45;
         } else if (track == BgmTrack.BOSS) {
             currentBassFreq = midiToFreq(BOSS_BASS[step % BOSS_BASS.length]);
             bassEnv = 1.0;
-
             int note = BOSS_ARP[step % BOSS_ARP.length];
-            if (note > 0) {
-                currentArpFreq = midiToFreq(note);
-                arpEnv = (step % 2 == 0) ? 0.85 : 0.60;
-            }
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = (step % 2 == 0) ? 0.85 : 0.60; }
             if (step % 4 == 0 || step % 16 == 14) kickEnv = 1.0;
             if (step % 8 == 4) snareEnv = 0.88;
             hatEnv = (step % 2 == 0) ? 0.42 : 0.70;
@@ -437,16 +486,13 @@ public class SoundManager {
                 int root = VICTORY_BASS[chordIdx];
                 currentBassFreq = midiToFreq(root);
                 bassEnv = 0.85;
-                int third = (chordIdx == 2) ? 15 : 16; // Am minor, lainnya major
+                int third = (chordIdx == 2) ? 15 : 16;
                 padFreq1 = midiToFreq(root + 12);
                 padFreq2 = midiToFreq(root + third);
                 padFreq3 = midiToFreq(root + 19);
             }
             int note = VICTORY_ARP[step % VICTORY_ARP.length];
-            if (note > 0) {
-                currentArpFreq = midiToFreq(note);
-                arpEnv = 0.78;
-            }
+            if (note > 0) { currentArpFreq = midiToFreq(note); arpEnv = 0.78; }
             if (step % 4 == 0) kickEnv = 0.55;
             if (step % 8 == 4) snareEnv = 0.40;
         }
@@ -455,10 +501,6 @@ public class SoundManager {
     private static double midiToFreq(int midi) {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
     }
-
-    // =========================================================================
-    // PRE-SYNTHESIS BANK 27 EFEK SUARA CYBERPUNK
-    // =========================================================================
 
     private void generateSfxBank() {
         sfxBank.put(Sfx.JUMP, synthSweep(0.11, 210, 520, 0.55, 0.0, 1));
@@ -490,6 +532,7 @@ public class SoundManager {
         sfxBank.put(Sfx.CHECKPOINT, synthArpChime(new double[] { 440.0, 554.37, 659.25, 880.0 }, 0.09, 0.72));
         sfxBank.put(Sfx.PICKUP_SP, synthArpChime(new double[] { 659.25, 880.0, 1174.66 }, 0.055, 0.68));
         sfxBank.put(Sfx.GATE_OPEN, synthSweep(0.38, 110, 340, 0.72, 0.25, 1));
+        sfxBank.put(Sfx.SECTOR_TRANSITION, synthSectorTransition());
         sfxBank.put(Sfx.PLAYER_DEATH, synthSweep(0.55, 390, 52, 0.85, 0.22, 2));
 
         sfxBank.put(Sfx.UI_MOVE, synthSweep(0.045, 740, 860, 0.36, 0.0, 0));
@@ -497,9 +540,21 @@ public class SoundManager {
         sfxBank.put(Sfx.UI_ERROR, synthSweep(0.16, 175, 110, 0.58, 0.0, 2));
     }
 
-    /**
-     * waveType: 0 = sine, 1 = triangle, 2 = sawtooth
-     */
+    private short[] synthSectorTransition() {
+        short[] whoosh = synthWhoosh(0.45, 720, 110, 0.72);
+        short[] chime = synthArpChime(new double[] { 293.66, 440.0, 587.33 }, 0.085, 0.58);
+        int total = Math.max(whoosh.length, (int) (SAMPLE_RATE * 0.16) + chime.length);
+        short[] out = new short[total];
+        int offset = (int) (SAMPLE_RATE * 0.16);
+        for (int i = 0; i < total; i++) {
+            int val = 0;
+            if (i < whoosh.length) val += whoosh[i];
+            if (i >= offset && (i - offset) < chime.length) val += chime[i - offset];
+            out[i] = (short) Math.max(-32767, Math.min(32767, val));
+        }
+        return out;
+    }
+
     private short[] synthSweep(double dur, double fStart, double fEnd, double amp, double noiseAmt, int waveType) {
         int n = (int) (SAMPLE_RATE * dur);
         short[] out = new short[n];

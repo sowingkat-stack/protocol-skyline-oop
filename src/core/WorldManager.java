@@ -41,6 +41,17 @@ import java.util.Map;
 
 public class WorldManager implements WorldContext {
 
+    private enum TransitionPhase {
+        NONE,
+        FADE_OUT,
+        HOLD,
+        FADE_IN
+    }
+
+    private static final double TRANSITION_FADE_OUT = 0.34;
+    private static final double TRANSITION_HOLD = 0.85;
+    private static final double TRANSITION_FADE_IN = 0.44;
+
     private static class FloatingText {
         double x, y, life, maxLife;
         String text;
@@ -99,7 +110,7 @@ public class WorldManager implements WorldContext {
     private boolean finalBossDefeated = false;
     private boolean inBossFight = false;
 
-    // Sinyal transisi UI ke GamePanel (Dialog, Shop, Death Screen, Victory)
+    // Sinyal transisi UI ke GamePanel
     private boolean dialogRequested = false;
     private String pendingDialogSpeaker = "";
     private String pendingDialogText = "";
@@ -108,6 +119,17 @@ public class WorldManager implements WorldContext {
     private boolean deathScreenRequested = false;
     private String lastDeathCause = "";
     private String lastDeathSpStatus = "";
+
+    // State Transisi Sinematik Antar Stage
+    private TransitionPhase transitionPhase = TransitionPhase.NONE;
+    private double transitionTimer = 0.0;
+    private int pendingMapId = 1;
+    private double pendingSpawnX = 110.0;
+    private double pendingSpawnY = 524.0;
+    private String transitionCode = "";
+    private String transitionName = "";
+    private String transitionSubtitle = "";
+    private Color transitionAccent = new Color(45, 212, 191);
 
     private double portalCooldown = 0.0;
     private double hitstopTimer = 0.0;
@@ -128,9 +150,6 @@ public class WorldManager implements WorldContext {
         loadMap(checkpointMapId, checkpointSpawnX, checkpointSpawnY, false);
     }
 
-    /**
-     * Mereset seluruh operasi ke Sektor 1 (untuk tombol Restart pada layar Victory).
-     */
     public void startNewOperation(int unitIndex) {
         map1GateUnlocked = false;
         map3ShortcutUnlocked = false;
@@ -161,7 +180,7 @@ public class WorldManager implements WorldContext {
             default: freshUnit = new CyberVanguard(checkpointSpawnX, checkpointSpawnY); break;
         }
         setPlayer(freshUnit);
-        showNotification("UNIT " + freshUnit.getUnitName().toUpperCase() + " DITERJUNKAN — TEMUI KOMANDAN VANCE");
+        startIntroTitleCard(maps.get(1));
     }
 
     public void restartOperation() {
@@ -188,35 +207,6 @@ public class WorldManager implements WorldContext {
         return "Aktifkan Control Console di Sektor 4";
     }
 
-    /**
-     * Helper uji sementara (hingga layar Character Select hadir di Step 10).
-     */
-    public void switchPlayerUnitInPlace(int unitIndex) {
-        double px = (player != null) ? player.getX() : checkpointSpawnX;
-        double py = (player != null) ? player.getY() : checkpointSpawnY;
-        boolean facingRight = (player == null) || player.isFacingRight();
-        int keepSp = (player != null) ? player.getSkillPoints() : 0;
-
-        PlayableCharacter nextUnit;
-        switch (unitIndex) {
-            case 2:
-                nextUnit = new TechnoArcanist(px, py);
-                break;
-            case 3:
-                nextUnit = new NeonPhantom(px, py);
-                break;
-            default:
-                nextUnit = new CyberVanguard(px, py);
-                break;
-        }
-        nextUnit.setFacingRight(facingRight);
-        nextUnit.addSkillPoints(keepSp);
-        this.player = nextUnit;
-        this.projectiles.clear();
-        showNotification("UNIT AKTIF: " + nextUnit.getUnitName() + " [" + nextUnit.getRoleName()
-            + "]  —  Skill: " + nextUnit.getSkillName() + " (" + nextUnit.getSkillEnergyCost() + " ENG)");
-    }
-
     private void buildAllFourMaps() {
         maps.clear();
         allCheckpoints.clear();
@@ -226,23 +216,42 @@ public class WorldManager implements WorldContext {
         maps.put(4, buildMap4CentralControlRoom());
     }
 
+    private Platform styledPlatform(double x, double y, double w, double h,
+                                    Platform.Style style, Color body, Color trim, Color border) {
+        Platform p = new Platform(x, y, w, h).setStyle(style);
+        p.setColors(body, trim, border);
+        return p;
+    }
+
+    // =========================================================================
+    // SEKTOR 1: ZONA PENDARATAN (Outdoor Sky-Helipad)
+    // =========================================================================
     private GameMap buildMap1LandingZone() {
         GameMap m = new GameMap(
-            1, "SEKTOR 1: ZONA PENDARATAN", 2400, 720,
-            new Color(10, 18, 36), new Color(19, 34, 62), new Color(45, 212, 191)
+            1,
+            "SECTOR 01  //  ALTITUDE 5,800M",
+            "SEKTOR 1: ZONA PENDARATAN",
+            "Dek Pendaratan Terbuka — Badai Langit Stratos-01",
+            GameMap.Theme.LANDING_ZONE,
+            2400, 720,
+            new Color(12, 26, 52), new Color(28, 58, 86), new Color(45, 212, 191)
         );
         m.setDefaultSpawn(110, 524);
-        m.configureRightPortal(2, 2280, 500, 440);
+        m.configureRightPortal(2, 2280, 500, 434);
 
-        m.addPlatform(new Platform(0, 580, 680, 140));
-        m.addPlatform(new Platform(680, 580, 440, 140));
-        m.addPlatform(new Platform(830, 490, 180, 22));
-        m.addPlatform(new Platform(1240, 560, 520, 160));
-        m.addPlatform(new Platform(1410, 470, 200, 22));
-        m.addPlatform(new Platform(1880, 560, 520, 160));
+        Color body = new Color(34, 49, 74);
+        Color trim = new Color(45, 212, 191);
+        Color border = new Color(72, 98, 134);
 
-        Platform bulkhead = new Platform(640, 0, 36, 410);
-        bulkhead.setColors(new Color(22, 33, 54), new Color(71, 85, 105), new Color(51, 65, 85));
+        m.addPlatform(styledPlatform(0, 580, 680, 140, Platform.Style.HELIPAD, body, trim, border));
+        m.addPlatform(styledPlatform(680, 580, 440, 140, Platform.Style.HELIPAD, body, trim, border));
+        m.addPlatform(styledPlatform(830, 490, 180, 20, Platform.Style.HELIPAD, body, trim, border).setOneWay(true));
+        m.addPlatform(styledPlatform(1240, 560, 520, 160, Platform.Style.HELIPAD, body, trim, border));
+        m.addPlatform(styledPlatform(1410, 468, 200, 20, Platform.Style.HELIPAD, body, trim, border).setOneWay(true));
+        m.addPlatform(styledPlatform(1880, 560, 520, 160, Platform.Style.HELIPAD, body, trim, border));
+
+        Platform bulkhead = styledPlatform(640, 0, 36, 410, Platform.Style.HELIPAD,
+            new Color(22, 34, 56), new Color(71, 85, 105), new Color(56, 78, 112));
         m.addPlatform(bulkhead);
 
         map1Gate = new SecurityGate(640, 410, 36, 170, SecurityGate.GateMode.COMMANDER_LOCKED);
@@ -263,27 +272,39 @@ public class WorldManager implements WorldContext {
         return m;
     }
 
+    // =========================================================================
+    // SEKTOR 2: DISTRIK TRANSISI (Neon Industrial Sky-Rail)
+    // =========================================================================
     private GameMap buildMap2TransitDistrict() {
         GameMap m = new GameMap(
-            2, "SEKTOR 2: DISTRIK TRANSISI", 3200, 720,
-            new Color(12, 16, 38), new Color(26, 29, 58), new Color(56, 189, 248)
+            2,
+            "SECTOR 02  //  MIDTOWN TRANSIT DECK",
+            "SEKTOR 2: DISTRIK TRANSISI",
+            "Jalur Monorail Industri — Jebakan Laser & WARDEN-02",
+            GameMap.Theme.TRANSIT_DISTRICT,
+            3200, 720,
+            new Color(10, 12, 34), new Color(24, 24, 62), new Color(56, 189, 248)
         );
-        m.configureLeftPortal(1, 70, 500, 440);
-        m.configureRightPortal(3, 3060, 420, 360);
+        m.configureLeftPortal(1, 70, 500, 434);
+        m.configureRightPortal(3, 3060, 420, 354);
 
-        m.addPlatform(new Platform(0, 560, 560, 160));
+        Color body = new Color(30, 36, 56);
+        Color trim = new Color(56, 189, 248);
+        Color border = new Color(74, 86, 118);
+
+        m.addPlatform(styledPlatform(0, 560, 560, 160, Platform.Style.INDUSTRIAL, body, trim, border));
         m.addPlatform(new MovingPlatform(620, 540, 170, 24, 910, 540, 130));
-        m.addPlatform(new Platform(1120, 540, 620, 180));
-        m.addPlatform(new Platform(1360, 448, 260, 22));
+        m.addPlatform(styledPlatform(1120, 540, 620, 180, Platform.Style.INDUSTRIAL, body, trim, border));
+        m.addPlatform(styledPlatform(1360, 448, 260, 18, Platform.Style.INDUSTRIAL, body, new Color(250, 204, 21), border).setOneWay(true));
         m.addHazard(new LaserTrap(1275, 420, 10, 120, 24, 2.0, 1.35, 0.0));
         m.addHazard(new LaserTrap(1650, 420, 10, 120, 24, 2.0, 1.35, 1.4));
 
-        m.addPlatform(new Platform(1860, 520, 190, 200));
+        m.addPlatform(styledPlatform(1860, 520, 190, 200, Platform.Style.INDUSTRIAL, body, trim, border));
         m.addHazard(new LaserTrap(1950, 405, 10, 115, 24, 1.9, 1.30, 0.7));
         m.addPlatform(new MovingPlatform(2100, 520, 160, 24, 2100, 440, 85));
 
-        Platform bossArena = new Platform(2320, 480, 880, 240);
-        bossArena.setColors(new Color(32, 34, 58), new Color(239, 68, 68), new Color(72, 62, 98));
+        Platform bossArena = styledPlatform(2320, 480, 880, 240, Platform.Style.INDUSTRIAL,
+            new Color(34, 34, 58), new Color(239, 68, 68), new Color(82, 70, 108));
         m.addPlatform(bossArena);
 
         wardenEntryBarrier = new EnergyBarrier(2320, 0, 24, 480, false, new Color(239, 68, 68));
@@ -305,35 +326,47 @@ public class WorldManager implements WorldContext {
         return m;
     }
 
+    // =========================================================================
+    // SEKTOR 3: KORIDOR MENARA KENDALI (Interior High-Security Spire)
+    // =========================================================================
     private GameMap buildMap3TowerCorridor() {
         GameMap m = new GameMap(
-            3, "SEKTOR 3: KORIDOR MENARA KENDALI", 3400, 720,
-            new Color(17, 15, 34), new Color(36, 22, 52), new Color(168, 85, 247)
+            3,
+            "SECTOR 03  //  CENTRAL SPIRE INTERIOR",
+            "SEKTOR 3: KORIDOR MENARA KENDALI",
+            "Menara Server Keamanan Tinggi — Jalur Pintas & VALKYRIE-07",
+            GameMap.Theme.TOWER_CORRIDOR,
+            3400, 720,
+            new Color(15, 11, 28), new Color(28, 16, 44), new Color(192, 132, 252)
         );
-        m.configureLeftPortal(2, 70, 520, 460);
-        m.configureRightPortal(4, 3260, 480, 420);
+        m.configureLeftPortal(2, 70, 520, 454);
+        m.configureRightPortal(4, 3260, 480, 414);
 
-        m.addPlatform(new Platform(0, 580, 2240, 140));
-        m.addPlatform(new Platform(460, 490, 140, 22));
-        m.addPlatform(new Platform(640, 405, 200, 22));
-        m.addPlatform(new Platform(900, 360, 460, 24));
+        Color body = new Color(30, 22, 48);
+        Color trim = new Color(192, 132, 252);
+        Color border = new Color(78, 56, 116);
+
+        m.addPlatform(styledPlatform(0, 580, 2240, 140, Platform.Style.TOWER_METAL, body, trim, border));
+        m.addPlatform(styledPlatform(460, 490, 140, 18, Platform.Style.TOWER_METAL, body, trim, border).setOneWay(true));
+        m.addPlatform(styledPlatform(640, 405, 200, 18, Platform.Style.TOWER_METAL, body, trim, border).setOneWay(true));
+        m.addPlatform(styledPlatform(900, 360, 460, 24, Platform.Style.TOWER_METAL, body, trim, border));
         m.addHazard(new LaserTrap(1080, 240, 10, 120, 26, 1.75, 1.35, 0.2));
         m.addHazard(new LaserTrap(1260, 240, 10, 120, 26, 1.75, 1.35, 1.5));
 
         m.addPlatform(new MovingPlatform(1410, 360, 150, 24, 1610, 360, 145));
-        m.addPlatform(new Platform(1800, 380, 320, 24));
+        m.addPlatform(styledPlatform(1800, 380, 320, 24, Platform.Style.TOWER_METAL, body, trim, border));
         m.addHazard(new LaserTrap(1560, 460, 10, 120, 26, 1.85, 1.30, 0.9));
 
-        Platform bossArena = new Platform(2350, 540, 1050, 180);
-        bossArena.setColors(new Color(34, 24, 52), new Color(192, 132, 252), new Color(84, 56, 114));
+        Platform bossArena = styledPlatform(2350, 540, 1050, 180, Platform.Style.TOWER_METAL,
+            new Color(34, 22, 54), new Color(216, 180, 254), new Color(92, 60, 128));
         m.addPlatform(bossArena);
 
-        Platform ledgeL = new Platform(2610, 448, 150, 16).setOneWay(true);
-        ledgeL.setColors(new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132));
+        Platform ledgeL = styledPlatform(2610, 448, 150, 16, Platform.Style.TOWER_METAL,
+            new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132)).setOneWay(true);
         m.addPlatform(ledgeL);
 
-        Platform ledgeR = new Platform(2980, 448, 150, 16).setOneWay(true);
-        ledgeR.setColors(new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132));
+        Platform ledgeR = styledPlatform(2980, 448, 150, 16, Platform.Style.TOWER_METAL,
+            new Color(44, 30, 68), new Color(216, 180, 254), new Color(98, 68, 132)).setOneWay(true);
         m.addPlatform(ledgeR);
 
         valkyrieEntryBarrier = new EnergyBarrier(2350, 0, 24, 540, false, new Color(192, 132, 252));
@@ -363,45 +396,117 @@ public class WorldManager implements WorldContext {
         return m;
     }
 
+    // =========================================================================
+    // SEKTOR 4: RUANG KENDALI UTAMA (The Red Core Sanctum)
+    // =========================================================================
     private GameMap buildMap4CentralControlRoom() {
         GameMap m = new GameMap(
-            4, "SEKTOR 4: RUANG KENDALI UTAMA", 1600, 720,
-            new Color(24, 10, 18), new Color(48, 16, 28), new Color(239, 68, 68)
+            4,
+            "SECTOR 04  //  APEX REACTOR SANCTUM",
+            "SEKTOR 4: RUANG KENDALI UTAMA",
+            "Kubah Inti Energi Stratos-01 — Komandan Vex Menunggu",
+            GameMap.Theme.CONTROL_SANCTUM,
+            1600, 720,
+            new Color(22, 6, 14), new Color(52, 12, 24), new Color(239, 68, 68)
         );
-        m.configureLeftPortal(3, 70, 524, 460);
+        m.configureLeftPortal(3, 70, 524, 454);
 
-        // Lantai rata Ruang Kendali Utama
-        Platform mainDeck = new Platform(0, 580, 1600, 140);
-        mainDeck.setColors(new Color(34, 24, 38), new Color(239, 68, 68), new Color(88, 52, 72));
+        Platform mainDeck = styledPlatform(0, 580, 1600, 140, Platform.Style.CITADEL,
+            new Color(36, 20, 32), new Color(239, 68, 68), new Color(98, 48, 68));
         m.addPlatform(mainDeck);
 
-        // Dua pijakan taktis samping satu arah (bisa ditembus dari bawah & tidak menghalangi Komandan Vex)
-        Platform leftLedge = new Platform(480, 456, 155, 16).setOneWay(true);
-        leftLedge.setColors(new Color(44, 30, 48), new Color(248, 113, 113), new Color(100, 60, 82));
+        Platform leftLedge = styledPlatform(480, 456, 155, 16, Platform.Style.CITADEL,
+            new Color(48, 26, 40), new Color(250, 204, 21), new Color(118, 56, 78)).setOneWay(true);
         m.addPlatform(leftLedge);
 
-        Platform rightLedge = new Platform(965, 456, 155, 16).setOneWay(true);
-        rightLedge.setColors(new Color(44, 30, 48), new Color(248, 113, 113), new Color(100, 60, 82));
+        Platform rightLedge = styledPlatform(965, 456, 155, 16, Platform.Style.CITADEL,
+            new Color(48, 26, 40), new Color(250, 204, 21), new Color(118, 56, 78)).setOneWay(true);
         m.addPlatform(rightLedge);
 
-        // Fog Gate di pintu masuk arena (x = 260)
         map4FogGate = new FogGate(260, 0, 28, 580);
         m.addPlatform(map4FogGate);
         m.addInteractable(map4FogGate);
 
-        // Energy Barrier pelindung Control Console di timur (x = 1396)
         vexConsoleBarrier = new EnergyBarrier(1396, 0, 24, 580, true, new Color(239, 68, 68));
         m.addPlatform(vexConsoleBarrier);
 
-        // Final Boss: Komandan Vex — Mech SOVEREIGN
         finalBossVex = new FinalBossVex(1180, 580, 296, 1390);
         m.addEnemy(finalBossVex);
 
-        // Control Console Inti Stratos-01 (x = 1468)
         controlConsole = new ControlConsole(1468, 580);
         m.addInteractable(controlConsole);
 
         return m;
+    }
+
+    // =========================================================================
+    // STAGE TRANSITION STATE MACHINE
+    // =========================================================================
+
+    private void beginStageTransition(int targetMapId, double spawnX, double spawnY) {
+        GameMap target = maps.get(targetMapId);
+        if (target == null) {
+            return;
+        }
+        this.pendingMapId = targetMapId;
+        this.pendingSpawnX = spawnX;
+        this.pendingSpawnY = spawnY;
+        this.transitionCode = target.getSectorCode();
+        this.transitionName = target.getSectorName();
+        this.transitionSubtitle = target.getSectorSubtitle();
+        this.transitionAccent = target.getSkylineAccent();
+
+        this.transitionPhase = TransitionPhase.FADE_OUT;
+        this.transitionTimer = TRANSITION_FADE_OUT;
+        SoundManager.getInstance().play(Sfx.SECTOR_TRANSITION, 0.85f);
+    }
+
+    private void startIntroTitleCard(GameMap map) {
+        if (map == null) return;
+        this.transitionCode = map.getSectorCode();
+        this.transitionName = map.getSectorName();
+        this.transitionSubtitle = map.getSectorSubtitle();
+        this.transitionAccent = map.getSkylineAccent();
+        this.transitionPhase = TransitionPhase.HOLD;
+        this.transitionTimer = 0.70;
+        SoundManager.getInstance().play(Sfx.SECTOR_TRANSITION, 0.75f);
+    }
+
+    private boolean updateStageTransition(double dt) {
+        if (transitionPhase == TransitionPhase.NONE) {
+            return false;
+        }
+
+        transitionTimer -= dt;
+        if (transitionPhase == TransitionPhase.FADE_OUT) {
+            if (transitionTimer <= 0.0) {
+                loadMap(pendingMapId, pendingSpawnX, pendingSpawnY, false);
+                transitionPhase = TransitionPhase.HOLD;
+                transitionTimer = TRANSITION_HOLD;
+            }
+            return true; // Bekukan gameplay selama shutter menutup
+        }
+
+        if (transitionPhase == TransitionPhase.HOLD) {
+            if (transitionTimer <= 0.0) {
+                transitionPhase = TransitionPhase.FADE_IN;
+                transitionTimer = TRANSITION_FADE_IN;
+            }
+            return true; // Bekukan gameplay selama Title Card tampil
+        }
+
+        if (transitionPhase == TransitionPhase.FADE_IN) {
+            if (transitionTimer <= 0.0) {
+                transitionPhase = TransitionPhase.NONE;
+                transitionTimer = 0.0;
+            }
+            return false; // Gameplay langsung hidup kembali saat tirai terbuka
+        }
+        return false;
+    }
+
+    public boolean isTransitioning() {
+        return transitionPhase == TransitionPhase.FADE_OUT || transitionPhase == TransitionPhase.HOLD;
     }
 
     public void update(double dt, InputHandler input) {
@@ -411,6 +516,12 @@ public class WorldManager implements WorldContext {
         if (notificationTimer > 0.0) {
             notificationTimer = Math.max(0.0, notificationTimer - dt);
         }
+
+        // Jalankan transisi antar stage terlebih dahulu
+        if (updateStageTransition(dt)) {
+            return;
+        }
+
         updateFloatingTexts(dt);
 
         if (hitstopTimer > 0.0) {
@@ -479,7 +590,7 @@ public class WorldManager implements WorldContext {
             if (enemy instanceof Boss) {
                 Boss boss = (Boss) enemy;
                 if (boss == finalBossVex) {
-                    continue; // Final Boss dipicu eksplisit melalui Fog Gate
+                    continue;
                 }
                 if (!boss.isPermanentlyDefeated() && boss.isAlive() && !boss.isEngaged()
                         && player.getX() >= boss.getTriggerX()) {
@@ -696,12 +807,12 @@ public class WorldManager implements WorldContext {
             wardenDefeated = true;
             if (wardenEntryBarrier != null) wardenEntryBarrier.unlock();
             if (wardenExitBarrier != null) wardenExitBarrier.unlock();
-            showNotification("MINI-BOSS DIKALAHKAN: WARDEN-02 — BARRIER SEKTOR 3 TERBUKA! (+150 SP)");
+            showNotification("MINI-BOSS DIKALAHKAN: WARDEN-02 — BARRIER SEKTOR 3 TERBUKA! (+180 SP)");
         } else if (boss == valkyrieBoss) {
             valkyrieDefeated = true;
             if (valkyrieEntryBarrier != null) valkyrieEntryBarrier.unlock();
             if (valkyrieExitBarrier != null) valkyrieExitBarrier.unlock();
-            showNotification("MINI-BOSS DIKALAHKAN: VALKYRIE-07 — BARRIER RUANG KENDALI TERBUKA! (+200 SP)");
+            showNotification("MINI-BOSS DIKALAHKAN: VALKYRIE-07 — BARRIER RUANG KENDALI TERBUKA! (+240 SP)");
         } else if (boss == finalBossVex) {
             finalBossDefeated = true;
             if (map4FogGate != null) map4FogGate.dissolve();
@@ -737,7 +848,7 @@ public class WorldManager implements WorldContext {
     }
 
     private void checkPortalTransitions() {
-        if (portalCooldown > 0.0 || inBossFight) {
+        if (portalCooldown > 0.0 || inBossFight || transitionPhase != TransitionPhase.NONE) {
             return;
         }
 
@@ -745,7 +856,7 @@ public class WorldManager implements WorldContext {
             int nextId = currentMap.getRightTargetMapId();
             GameMap target = maps.get(nextId);
             if (target != null) {
-                loadMap(nextId, target.getLeftSpawnX(), target.getLeftSpawnY(), true);
+                beginStageTransition(nextId, target.getLeftSpawnX(), target.getLeftSpawnY());
                 return;
             }
         }
@@ -754,7 +865,7 @@ public class WorldManager implements WorldContext {
             int prevId = currentMap.getLeftTargetMapId();
             GameMap target = maps.get(prevId);
             if (target != null) {
-                loadMap(prevId, target.getRightSpawnX(), target.getRightSpawnY(), true);
+                beginStageTransition(prevId, target.getRightSpawnX(), target.getRightSpawnY());
             }
         }
     }
@@ -833,9 +944,6 @@ public class WorldManager implements WorldContext {
         deathScreenRequested = true;
     }
 
-    /**
-     * Dipanggil saat pemain menekan tombol RESPAWN di layar SIGNAL LOST.
-     */
     public void confirmRespawn() {
         projectiles.clear();
         floatingTexts.clear();
@@ -874,7 +982,7 @@ public class WorldManager implements WorldContext {
             }
         }
 
-        this.portalCooldown = 0.35;
+        this.portalCooldown = 0.55;
         if (showBanner) {
             showNotification("MEMASUKI " + currentMap.getSectorName());
         }
@@ -924,6 +1032,9 @@ public class WorldManager implements WorldContext {
             p.render(g2, camera);
         }
 
+        // Lapisan atmosfer & detail foreground unik tiap sektor
+        currentMap.renderForeground(g2, camera);
+
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         for (FloatingText ft : floatingTexts) {
             int alpha = (int) Math.max(0, Math.min(255, 255 * (ft.life / ft.maxLife)));
@@ -931,7 +1042,7 @@ public class WorldManager implements WorldContext {
             g2.drawString(ft.text, camera.worldToScreenX(ft.x), camera.worldToScreenY(ft.y));
         }
 
-        if (nearestInteractable != null && player != null && player.isAlive()) {
+        if (nearestInteractable != null && player != null && player.isAlive() && !isTransitioning()) {
             Rectangle2D.Double ib = nearestInteractable.getInteractionBounds();
             String label = "[" + interactKeyLabel + "] " + nearestInteractable.getPromptText();
             g2.setFont(new Font("Consolas", Font.BOLD, 13));
@@ -944,10 +1055,92 @@ public class WorldManager implements WorldContext {
 
             g2.setColor(new Color(11, 18, 33, 232));
             g2.fillRect(px, py, pillW, 26);
-            g2.setColor(new Color(45, 212, 191));
+            g2.setColor(currentMap.getSkylineAccent());
             g2.drawRect(px, py, pillW - 1, 25);
             g2.setColor(new Color(240, 253, 250));
             g2.drawString(label, px + 12, py + 17);
+        }
+    }
+
+    /**
+     * Render overlay transisi sinematik antar stage (Cyber-Shutter + Sector Title Card).
+     */
+    public void renderTransitionOverlay(Graphics2D g2, int screenW, int screenH) {
+        if (transitionPhase == TransitionPhase.NONE) {
+            return;
+        }
+
+        double closeRatio;
+        double cardAlpha = 0.0;
+
+        if (transitionPhase == TransitionPhase.FADE_OUT) {
+            double t = 1.0 - (transitionTimer / TRANSITION_FADE_OUT);
+            closeRatio = Math.max(0.0, Math.min(1.0, t * t * (3.0 - 2.0 * t)));
+        } else if (transitionPhase == TransitionPhase.HOLD) {
+            closeRatio = 1.0;
+            double progress = 1.0 - (transitionTimer / TRANSITION_HOLD);
+            cardAlpha = Math.min(1.0, progress / 0.22);
+        } else {
+            double t = transitionTimer / TRANSITION_FADE_IN;
+            closeRatio = Math.max(0.0, Math.min(1.0, t * t * (3.0 - 2.0 * t)));
+            cardAlpha = closeRatio;
+        }
+
+        // Tirai Cyber-Shutter atas & bawah menutup ke tengah layar
+        int halfH = screenH / 2;
+        int shutterH = (int) Math.round(halfH * closeRatio);
+        g2.setColor(new Color(6, 10, 20));
+        g2.fillRect(0, 0, screenW, shutterH);
+        g2.fillRect(0, screenH - shutterH, screenW, shutterH + 2);
+
+        // Garis tepi neon pada bilah shutter
+        g2.setColor(new Color(transitionAccent.getRed(), transitionAccent.getGreen(), transitionAccent.getBlue(), 220));
+        g2.fillRect(0, Math.max(0, shutterH - 3), screenW, 3);
+        g2.fillRect(0, Math.min(screenH - 3, screenH - shutterH), screenW, 3);
+
+        // Title Card Sektor saat layar tertutup penuh
+        if (cardAlpha > 0.03) {
+            int alpha = (int) Math.round(255 * Math.max(0.0, Math.min(1.0, cardAlpha)));
+
+            // Grid halus di balik title card
+            g2.setColor(new Color(transitionAccent.getRed(), transitionAccent.getGreen(), transitionAccent.getBlue(), alpha / 14));
+            for (int gx = 0; gx < screenW; gx += 64) {
+                g2.drawLine(gx, 0, gx, screenH);
+            }
+
+            // Garis pemisah horizontal
+            int lineW = (int) (680 * cardAlpha);
+            g2.setColor(new Color(transitionAccent.getRed(), transitionAccent.getGreen(), transitionAccent.getBlue(), alpha));
+            g2.fillRect((screenW - lineW) / 2, 314, lineW, 3);
+
+            // Kode Ketinggian / Sektor
+            g2.setFont(new Font("Consolas", Font.BOLD, 16));
+            g2.setColor(new Color(transitionAccent.getRed(), transitionAccent.getGreen(), transitionAccent.getBlue(), alpha));
+            int codeW = transitionCode.length() * 10;
+            g2.drawString(transitionCode, (screenW - codeW) / 2, 294);
+
+            // Nama Besar Sektor
+            g2.setFont(new Font("Consolas", Font.BOLD, 42));
+            g2.setColor(new Color(241, 245, 249, alpha));
+            int nameW = transitionName.length() * 23;
+            g2.drawString(transitionName, Math.max(40, (screenW - nameW) / 2), 374);
+
+            // Subjudul Atmosfer & Ancaman
+            g2.setFont(new Font("Consolas", Font.PLAIN, 16));
+            g2.setColor(new Color(148, 163, 184, alpha));
+            int subW = transitionSubtitle.length() * 9;
+            g2.drawString(transitionSubtitle, Math.max(40, (screenW - subW) / 2), 416);
+
+            // Telemetry bar kecil di bawah
+            int barW = 260;
+            int bx = (screenW - barW) / 2;
+            int by = 456;
+            double loadFill = (transitionPhase == TransitionPhase.HOLD)
+                ? (1.0 - (transitionTimer / TRANSITION_HOLD)) : 1.0;
+            g2.setColor(new Color(30, 41, 59, alpha));
+            g2.fillRect(bx, by, barW, 5);
+            g2.setColor(new Color(transitionAccent.getRed(), transitionAccent.getGreen(), transitionAccent.getBlue(), alpha));
+            g2.fillRect(bx, by, (int) Math.round(barW * Math.max(0.0, Math.min(1.0, loadFill))), 5);
         }
     }
 
@@ -1024,7 +1217,6 @@ public class WorldManager implements WorldContext {
         if (inBossFight || finalBossDefeated || finalBossVex == null || player == null) {
             return;
         }
-        // Pindahkan pemain melewati Fog Gate ke dalam Ruang Kendali Utama
         player.setX(322.0);
         player.setY(524.0);
         player.setVx(0.0);
@@ -1091,12 +1283,11 @@ public class WorldManager implements WorldContext {
         return false;
     }
 
+    public String getPendingDialogSpeaker() { return pendingDialogSpeaker; }
+    public String getPendingDialogText() { return pendingDialogText; }
     public String getLastDeathCause() { return lastDeathCause; }
     public String getLastDeathSpStatus() { return lastDeathSpStatus; }
     public int getCheckpointMapId() { return checkpointMapId; }
-
-    public String getPendingDialogSpeaker() { return pendingDialogSpeaker; }
-    public String getPendingDialogText() { return pendingDialogText; }
 
     @Override
     public boolean isMap1GateUnlocked() { return map1GateUnlocked; }

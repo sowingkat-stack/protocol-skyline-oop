@@ -236,7 +236,11 @@ public class GamePanel extends JPanel implements Runnable {
         } else if (worldManager.isInBossFight()) {
             sm.setBgmTrack(BgmTrack.BOSS);
         } else {
-            sm.setBgmTrack(BgmTrack.EXPLORE);
+            int mapId = worldManager.getCurrentMap().getMapId();
+            if (mapId == 2) sm.setBgmTrack(BgmTrack.EXPLORE_S2);
+            else if (mapId == 3) sm.setBgmTrack(BgmTrack.EXPLORE_S3);
+            else if (mapId == 4) sm.setBgmTrack(BgmTrack.SANCTUM_S4);
+            else sm.setBgmTrack(BgmTrack.EXPLORE);
         }
     }
 
@@ -348,21 +352,23 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void updatePlayingState(double dt) {
-        if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
-            currentState = GameState.PAUSED;
-            controlsMenuOpen = true;
-            controlsOpenedFromMainMenu = false;
-            waitingForRebind = false;
-            input.resetAllKeys();
-            return;
-        }
-        if (input.isActionJustPressed(GameAction.PAUSE)) {
-            currentState = GameState.PAUSED;
-            controlsMenuOpen = false;
-            controlsOpenedFromMainMenu = false;
-            waitingForRebind = false;
-            input.resetAllKeys();
-            return;
+        if (!worldManager.isTransitioning()) {
+            if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
+                currentState = GameState.PAUSED;
+                controlsMenuOpen = true;
+                controlsOpenedFromMainMenu = false;
+                waitingForRebind = false;
+                input.resetAllKeys();
+                return;
+            }
+            if (input.isActionJustPressed(GameAction.PAUSE)) {
+                currentState = GameState.PAUSED;
+                controlsMenuOpen = false;
+                controlsOpenedFromMainMenu = false;
+                waitingForRebind = false;
+                input.resetAllKeys();
+                return;
+            }
         }
 
         worldManager.update(dt, input);
@@ -862,6 +868,7 @@ public class GamePanel extends JPanel implements Runnable {
         worldManager.render(g2, interactKey);
         drawHud(g2);
         drawBossHealthBar(g2);
+        worldManager.renderTransitionOverlay(g2, SCREEN_WIDTH, SCREEN_HEIGHT);
 
         if (currentState == GameState.DEAD) {
             drawDeathOverlay(g2);
