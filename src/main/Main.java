@@ -1,5 +1,7 @@
 package main;
 
+import core.DisplayManager;
+
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
@@ -8,16 +10,14 @@ public class Main {
         SwingUtilities.invokeLater(() -> {
             JFrame window = new JFrame("PROTOCOL: SKYLINE");
             window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            window.setResizable(false);
 
             GamePanel gamePanel = new GamePanel();
-            window.add(gamePanel);
-            window.pack();
+            window.setContentPane(gamePanel);
 
-            window.setLocationRelativeTo(null);
-            window.setVisible(true);
+            DisplayManager displayManager = new DisplayManager(window, gamePanel);
+            gamePanel.setDisplayManager(displayManager);
+            displayManager.applyCurrentMode();
 
-            gamePanel.requestFocusInWindow();
             gamePanel.startGameLoop();
         });
     }

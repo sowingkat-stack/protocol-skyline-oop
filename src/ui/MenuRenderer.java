@@ -117,36 +117,40 @@ public class MenuRenderer {
     }
 
     public void renderMainMenu(Graphics2D g2, int width, int height, double animTime,
-                               int selectedOption, boolean xboxConnected) {
+                               int selectedOption, boolean xboxConnected, String screenModeLabel) {
         renderAnimatedBackdrop(g2, width, height, animTime);
 
         double pulse = 0.5 + 0.5 * Math.sin(animTime * 3.0);
 
-        // Emblem garis atas judul
         g2.setColor(new Color(45, 212, 191, (int) (130 + 90 * pulse)));
-        g2.fillRect(360, 122, 560, 3);
+        g2.fillRect(360, 112, 560, 3);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 62));
         g2.setColor(new Color(15, 23, 42, 200));
-        g2.drawString("PROTOCOL: SKYLINE", 336, 206);
+        g2.drawString("PROTOCOL: SKYLINE", 336, 196);
         g2.setColor(TEXT_LIGHT);
-        g2.drawString("PROTOCOL: SKYLINE", 332, 202);
+        g2.drawString("PROTOCOL: SKYLINE", 332, 192);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 16));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("CYBERPUNK 2D ACTION-PLATFORMER  //  TRUE SOULSLIKE EDITION", 364, 240);
+        g2.drawString("CYBERPUNK 2D ACTION-PLATFORMER  //  TRUE SOULSLIKE EDITION", 364, 230);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 13));
         g2.setColor(TEXT_MUTED);
-        g2.drawString("OPERASI PENYELAMATAN INTI ENERGI KOTA MELAYANG STRATOS-01", 412, 272);
+        g2.drawString("OPERASI PENYELAMATAN INTI ENERGI KOTA MELAYANG STRATOS-01", 412, 262);
 
-        // 3 Tombol Menu Utama
-        String[] labels = { "MULAI OPERASI", "PENGATURAN KONTROL", "KELUAR" };
-        int btnX = 460;
-        int btnW = 360;
-        int btnH = 52;
-        int startY = 385;
-        int gap = 68;
+        // 4 Tombol Menu Utama (termasuk Display Mode)
+        String[] labels = {
+            "MULAI OPERASI",
+            "PENGATURAN KONTROL",
+            "MODE LAYAR: " + screenModeLabel,
+            "KELUAR"
+        };
+        int btnX = 430;
+        int btnW = 420;
+        int btnH = 48;
+        int startY = 340;
+        int gap = 60;
 
         for (int i = 0; i < labels.length; i++) {
             int by = startY + i * gap;
@@ -162,11 +166,11 @@ public class MenuRenderer {
                 g2.fillRect(btnX, by, 7, btnH);
             }
 
-            g2.setFont(new Font("Consolas", Font.BOLD, 18));
+            g2.setFont(new Font("Consolas", Font.BOLD, 17));
             g2.setColor(sel ? AMBER_ACCENT : TEXT_LIGHT);
             String text = (sel ? "> " : "  ") + labels[i];
-            int tw = text.length() * 10;
-            g2.drawString(text, btnX + (btnW - tw) / 2 - 4, by + 32);
+            int tw = g2.getFontMetrics().stringWidth(text);
+            g2.drawString(text, btnX + (btnW - tw) / 2, by + 30);
         }
 
         // Bar status bawah
@@ -177,7 +181,7 @@ public class MenuRenderer {
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 13));
         g2.setColor(TEXT_MUTED);
-        g2.drawString("[W/S / Panah / Mouse / D-Pad] Navigasi   |   [ENTER / SPACE / A / Klik] Pilih", 34, height - 18);
+        g2.drawString("[W/S / Mouse / D-Pad] Navigasi  |  [ENTER / A] Pilih  |  [F11 / ALT+ENTER] Mode Layar", 34, height - 18);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(xboxConnected ? GREEN_XBOX : TEXT_MUTED);

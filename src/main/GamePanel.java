@@ -2,6 +2,8 @@ package main;
 
 import core.Camera;
 import core.ControlConfig;
+import core.DisplayManager;
+import core.ScreenMode;
 import core.GameAction;
 import core.InputHandler;
 import core.SoundManager;
@@ -51,10 +53,16 @@ public class GamePanel extends JPanel implements Runnable {
     private final Camera camera;
     private final WorldManager worldManager;
     private final MenuRenderer menuRenderer;
+    private DisplayManager displayManager;
     private GameState currentState = GameState.MAIN_MENU;
 
     private int currentFps = 0;
     private double uiAnimTimer = 0.0;
+
+    // Transformasi viewport untuk scaling 16:9 presisi di Windowed / Borderless / Fullscreen
+    private double renderScale = 1.0;
+    private double renderOffsetX = 0.0;
+    private double renderOffsetY = 0.0;
 
     // State Main Menu, Character Select, & Prologue
     private int mainMenuSelected = 0; // 0: Start, 1: Controls, 2: Exit
@@ -103,7 +111,11 @@ public class GamePanel extends JPanel implements Runnable {
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                handleMouseClick(e.getX(), e.getY());
+                int vx = toVirtualX(e.getX());
+                int vy = toVirtualY(e.getY());
+                if (vx >= 0 && vx <= SCREEN_WIDTH && vy >= 0 && vy <= SCREEN_HEIGHT) {
+                    handleMouseClick(vx, vy);
+                }
             }
         });
 
@@ -113,6 +125,34 @@ public class GamePanel extends JPanel implements Runnable {
                 input.resetAllKeys();
             }
         });
+    }
+
+    public void setDisplayManager(DisplayManager displayManager) {
+        this.displayManager = displayManager;
+    }
+
+    private int toVirtualX(int screenX) {
+        return (int) Math.round((screenX - renderOffsetX) / Math.max(0.01, renderScale));
+    }
+
+    private int toVirtualY(int screenY) {
+        return (int) Math.round((screenY - renderOffsetY) / Math.max(0.01, renderScale));
+    }
+
+    private String getScreenModeLabel() {
+        return (displayManager != null) ? displayManager.getCurrentMode().getDisplayName() : ScreenMode.WINDOWED.getDisplayName();
+    }
+
+    private void cycleDisplayMode() {
+        if (displayManager == null) {
+            return;
+        }
+        ScreenMode next = displayManager.cycleMode();
+        SoundManager.getInstance().play(Sfx.UI_CONFIRM, 0.75f);
+        input.resetAllKeys();
+        if (currentState == GameState.PLAYING) {
+            worldManager.showNotification("MODE LAYAR: " + next.getDisplayName());
+        }
     }
 
     public void startGameLoop() {
@@ -169,6 +209,15 @@ public class GamePanel extends JPanel implements Runnable {
     private void update(double dt) {
         input.update();
         uiAnimTimer += dt;
+
+        // Shortcut layar global: [F11] atau [ALT + ENTER] ganti Windowed / Borderless / Fullscreen
+        if (!waitingForRebind) {
+            boolean altEnter = input.isKeyJustPressed(KeyEvent.VK_ENTER) && input.isKeyDown(KeyEvent.VK_ALT);
+            if (input.isKeyJustPressed(KeyEvent.VK_F11) || altEnter) {
+                cycleDisplayMode();
+                return;
+            }
+        }
 
         // Shortcut audio global: [F2] Mute/Unmute semua audio, [F3] Toggle BGM
         if (input.isKeyJustPressed(KeyEvent.VK_F2)) {
@@ -252,11 +301,11 @@ public class GamePanel extends JPanel implements Runnable {
 
         if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.LS_UP)) {
-            mainMenuSelected = (mainMenuSelected + 2) % 3;
+            mainMenuSelected = (mainMenuSelected + 3) % 4;
             SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
-            mainMenuSelected = (mainMenuSelected + 1) % 3;
+            mainMenuSelected = (mainMenuSelected + 1) % 4;
             SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
                 || input.getXbox().isJustPressed(XboxInput.A)) {
@@ -265,6 +314,10 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void executeMainMenuOption(int option) {
+        if (option == 2) {
+            cycleDisplayMode();
+            return;
+        }
         SoundManager.getInstance().play(Sfx.UI_CONFIRM);
         if (option == 0) {
             currentState = GameState.CHAR_SELECT;
@@ -569,6 +622,8 @@ public class GamePanel extends JPanel implements Runnable {
                 || input.getXbox().isJustPressed(XboxInput.Y)) {
             controlsMenuOpen = true;
             controlsOpenedFromMainMenu = false;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_V) || input.getXbox().isJustPressed(XboxInput.RB)) {
+            cycleDisplayMode();
         } else if (input.isKeyJustPressed(KeyEvent.VK_M) || input.getXbox().isJustPressed(XboxInput.BACK)) {
             currentState = GameState.MAIN_MENU;
             controlsMenuOpen = false;
@@ -653,9 +708,9 @@ public class GamePanel extends JPanel implements Runnable {
 
         switch (currentState) {
             case MAIN_MENU:
-                for (int i = 0; i < 3; i++) {
-                    int by = 385 + i * 68;
-                    if (mx >= 460 && mx <= 820 && my >= by && my <= by + 52) {
+                for (int i = 0; i < 4; i++) {
+                    int by = 340 + i * 60;
+                    if (mx >= 430 && mx <= 850 && my >= by && my <= by + 48) {
                         mainMenuSelected = i;
                         executeMainMenuOption(i);
                         return;
@@ -693,13 +748,15 @@ public class GamePanel extends JPanel implements Runnable {
 
             case PAUSED:
                 if (mx >= 435 && mx <= 845) {
-                    if (my >= 285 && my <= 329) {
+                    if (my >= 244 && my <= 286) {
                         currentState = GameState.PLAYING;
                         input.resetAllKeys();
-                    } else if (my >= 343 && my <= 387) {
+                    } else if (my >= 298 && my <= 340) {
                         controlsMenuOpen = true;
                         controlsOpenedFromMainMenu = false;
-                    } else if (my >= 401 && my <= 445) {
+                    } else if (my >= 352 && my <= 394) {
+                        cycleDisplayMode();
+                    } else if (my >= 406 && my <= 448) {
                         currentState = GameState.MAIN_MENU;
                         controlsMenuOpen = false;
                         input.resetAllKeys();
@@ -827,6 +884,25 @@ public class GamePanel extends JPanel implements Runnable {
         super.paintComponent(g);
         Graphics2D g2 = (Graphics2D) g.create();
 
+        // Hitung skala 16:9 presisi & letterbox agar pas di Windowed, Borderless, maupun Fullscreen
+        int panelW = getWidth();
+        int panelH = getHeight();
+        renderScale = Math.min((double) panelW / SCREEN_WIDTH, (double) panelH / SCREEN_HEIGHT);
+        if (renderScale <= 0.0) {
+            renderScale = 1.0;
+        }
+        double scaledW = SCREEN_WIDTH * renderScale;
+        double scaledH = SCREEN_HEIGHT * renderScale;
+        renderOffsetX = (panelW - scaledW) * 0.5;
+        renderOffsetY = (panelH - scaledH) * 0.5;
+
+        g2.setColor(Color.BLACK);
+        g2.fillRect(0, 0, panelW, panelH);
+
+        g2.translate(renderOffsetX, renderOffsetY);
+        g2.scale(renderScale, renderScale);
+        g2.setClip(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
         g2.setRenderingHint(
             RenderingHints.KEY_INTERPOLATION,
             RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR
@@ -835,10 +911,14 @@ public class GamePanel extends JPanel implements Runnable {
             RenderingHints.KEY_ANTIALIASING,
             RenderingHints.VALUE_ANTIALIAS_OFF
         );
+        g2.setRenderingHint(
+            RenderingHints.KEY_TEXT_ANTIALIASING,
+            RenderingHints.VALUE_TEXT_ANTIALIAS_ON
+        );
 
         if (currentState == GameState.MAIN_MENU) {
             menuRenderer.renderMainMenu(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer,
-                mainMenuSelected, input.getXbox().isConnected());
+                mainMenuSelected, input.getXbox().isConnected(), getScreenModeLabel());
             if (controlsMenuOpen) {
                 drawControlsOverlay(g2);
             }
@@ -1337,9 +1417,9 @@ public class GamePanel extends JPanel implements Runnable {
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
         int bx = 390;
-        int by = 190;
+        int by = 160;
         int bw = 500;
-        int bh = 320;
+        int bh = 384;
 
         g2.setColor(new Color(15, 23, 42, 245));
         g2.fillRect(bx, by, bw, bh);
@@ -1348,23 +1428,24 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 28));
         g2.setColor(RED_ACCENT);
-        g2.drawString("OPERATION PAUSED", bx + 115, by + 56);
+        g2.drawString("OPERATION PAUSED", bx + 115, by + 52);
 
-        drawActionButton(g2, 435, 285, 410, 44, "[ESC / ENTER / A]  Resume Operation", new Color(15, 118, 110), CYAN_ACCENT);
-        drawActionButton(g2, 435, 343, 410, 44, "[C / F1 / Y]  Custom Control Mapping", new Color(30, 41, 59), AMBER_ACCENT);
-        drawActionButton(g2, 435, 401, 410, 44, "[M / BACK]  Kembali ke Main Menu", new Color(45, 24, 34), RED_ACCENT);
+        drawActionButton(g2, 435, 244, 410, 42, "[ESC / ENTER / A]  Resume Operation", new Color(15, 118, 110), CYAN_ACCENT);
+        drawActionButton(g2, 435, 298, 410, 42, "[C / F1 / Y]  Custom Control Mapping", new Color(30, 41, 59), AMBER_ACCENT);
+        drawActionButton(g2, 435, 352, 410, 42, "[V / F11]  Mode: " + getScreenModeLabel(), new Color(24, 38, 66), CYAN_ACCENT);
+        drawActionButton(g2, 435, 406, 410, 42, "[M / BACK]  Kembali ke Main Menu", new Color(45, 24, 34), RED_ACCENT);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 12));
         SoundManager sm = SoundManager.getInstance();
         g2.setColor(sm.isMuted() ? RED_ACCENT : CYAN_ACCENT);
         g2.drawString("[F2] Audio: " + (sm.isMuted() ? "MUTED" : "ON")
-            + "   |   [F3] BGM: " + (sm.isBgmEnabled() ? "ON" : "OFF"), bx + 98, by + 278);
+            + "   |   [F3] BGM: " + (sm.isBgmEnabled() ? "ON" : "OFF"), bx + 98, by + 328);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 12));
         g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);
         g2.drawString(input.getXbox().isConnected()
             ? "Xbox Controller Terdeteksi & Aktif (XInput)"
-            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 78, by + 300);
+            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 78, by + 354);
     }
 
     private void drawControlsOverlay(Graphics2D g2) {
