@@ -40,7 +40,7 @@ public class ValkyrieBoss extends Boss {
         super(
             "VALKYRIE-07  //  AERIAL INTERCEPTOR",
             x, floorY - 150.0, 48.0, 64.0,
-            380, 200,
+            400, 240,
             arenaMinX, arenaMaxX, triggerX
         );
         this.floorY = floorY;
@@ -193,13 +193,13 @@ public class ValkyrieBoss extends Boss {
                 // Tembak 3 proyektil plasma menyebar (sudut -18, 0, +18 derajat)
                 double baseAngle = Math.atan2(aimDirY, aimDirX);
                 double[] offsets = { -0.30, 0.0, 0.30 };
-                double boltSpeed = 520.0;
+                double boltSpeed = 460.0;
                 for (double off : offsets) {
                     double a = baseAngle + off;
                     spawnProjectile(Projectile.createEnemyBolt(
                         getCenterX() - 8, getCenterY() - 4,
                         Math.cos(a) * boltSpeed, Math.sin(a) * boltSpeed,
-                        18, new Color(192, 132, 252)
+                        16, new Color(192, 132, 252)
                     ));
                 }
                 enterState(AIState.ATTACK, 0.16);
@@ -209,10 +209,10 @@ public class ValkyrieBoss extends Boss {
                 double ddx = diveTargetX - x;
                 double ddy = diveTargetY - y;
                 double dlen = Math.max(1.0, Math.hypot(ddx, ddy));
-                double diveSpeed = 760.0;
+                double diveSpeed = 710.0;
                 vx = (ddx / dlen) * diveSpeed;
                 vy = (ddy / dlen) * diveSpeed;
-                activeAttackDamage = 30;
+                activeAttackDamage = 26;
                 activeAttackKnockback = (vx >= 0 ? 340.0 : -340.0);
                 enterState(AIState.ATTACK, 0.55);
                 break;

@@ -45,23 +45,23 @@ public class MenuRenderer {
     private static final String[] UNIT_ROLES = { "MELEE BRUISER", "RANGED SPECIALIST", "HIGH-SPEED ASSASSIN" };
     private static final String[] UNIT_WEAPONS = {
         "Plasma Greatsword (24 DMG)",
-        "Pulse Plasma Rifle (17 DMG)",
-        "Twin Cyber-Blades (15 DMG)"
+        "Pulse Plasma Rifle (16 DMG)",
+        "Twin Blades (17 DMG + Backstab CRIT)"
     };
     private static final String[] UNIT_SKILLS = {
-        "Energy Shield (80% Reduksi, 40 ENG)",
-        "Charged Beam (Tembus 58 DMG, 50 ENG)",
-        "Phase Dash (Melesat Kebal, 35 ENG)"
+        "Energy Shield (70% Reduksi, 40 ENG)",
+        "Charged Beam (Tembus 64 DMG, 50 ENG)",
+        "Phantom Execution (60+ DMG, Kill Reset)"
     };
     private static final String[] UNIT_ANTIAIR = {
         "W + Attack: Plasma Uppercut",
         "W + Attack/Skill: Tembak & Beam Vertikal",
-        "W + Skill: Diagonal Anti-Air Dash"
+        "W + Skill: Diagonal Execution (+20 ENG)"
     };
-    private static final int[] UNIT_HP = { 140, 95, 115 };
-    private static final int[] UNIT_STA = { 100, 100, 120 };
-    private static final double[] UNIT_SPD = { 3.7, 3.9, 4.9 };
-    private static final int[] UNIT_ATK = { 24, 17, 15 };
+    private static final int[] UNIT_HP = { 145, 100, 110 };
+    private static final int[] UNIT_STA = { 100, 100, 130 };
+    private static final double[] UNIT_SPD = { 3.7, 3.9, 5.0 };
+    private static final int[] UNIT_ATK = { 24, 16, 17 };
     private static final Color[] UNIT_PRIMARY = {
         new Color(37, 99, 235),
         new Color(13, 148, 136),

@@ -36,7 +36,7 @@ public class LaserTrap implements Hazard {
         this.height = height;
         this.damage = damage;
         this.offDuration = Math.max(0.5, offDuration);
-        this.warningDuration = 0.45;
+        this.warningDuration = 0.55;
         this.onDuration = Math.max(0.4, onDuration);
         this.cycleDuration = this.offDuration + this.warningDuration + this.onDuration;
         this.timer = initialOffset % this.cycleDuration;

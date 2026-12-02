@@ -8,5 +8,6 @@ public enum GameState {
     DIALOG,
     SHOP,
     PAUSED,
+    DEAD,
     VICTORY
 }

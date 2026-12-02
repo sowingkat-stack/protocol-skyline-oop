@@ -8,6 +8,7 @@ import core.SoundManager.Sfx;
 import entity.Damageable;
 import entity.Entity;
 import entity.combat.Projectile;
+import entity.enemy.Enemy;
 import world.MovingPlatform;
 import world.Platform;
 
@@ -24,26 +25,27 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     public static final double GRAVITY = 1520.0;
     public static final double MAX_FALL_SPEED = 940.0;
     public static final double JUMP_VELOCITY = -625.0;
-    public static final double DOUBLE_JUMP_VELOCITY = -530.0;
+    public static final double DOUBLE_JUMP_VELOCITY = -535.0;
     public static final double SPEED_SCALE = 82.0;
 
-    private static final double GROUND_ACCEL = 3200.0;
-    private static final double GROUND_DECEL = 3600.0;
-    private static final double AIR_ACCEL = 2200.0;
-    private static final double AIR_DECEL = 1100.0;
+    private static final double GROUND_ACCEL = 3300.0;
+    private static final double GROUND_DECEL = 3700.0;
+    private static final double AIR_ACCEL = 2300.0;
+    private static final double AIR_DECEL = 1150.0;
 
     private static final double COYOTE_TIME = 0.10;
     private static final double INPUT_BUFFER_TIME = 0.12;
 
-    public static final double DODGE_STAMINA_COST = 24.0;
-    public static final double DODGE_DURATION = 0.24;
-    public static final double DODGE_SPEED = 600.0;
-    public static final double DODGE_COOLDOWN = 0.22;
+    // Dash Biasa: mobilitas cepat untuk menghindar secara fisik (TANPA i-frames!)
+    public static final double DODGE_STAMINA_COST = 22.0;
+    public static final double DODGE_DURATION = 0.20;
+    public static final double DODGE_SPEED = 640.0;
+    public static final double DODGE_COOLDOWN = 0.24;
 
-    public static final double STAMINA_REGEN_RATE = 34.0;
-    public static final double STAMINA_REGEN_DELAY = 0.48;
+    public static final double STAMINA_REGEN_RATE = 38.0;
+    public static final double STAMINA_REGEN_DELAY = 0.42;
 
-    public static final double HEAL_LOCK_DURATION = 0.75;
+    public static final double HEAL_LOCK_DURATION = 0.65;
     public static final double RESPAWN_IFRAME_DURATION = 1.20;
     public static final double HIT_FLASH_DURATION = 0.14;
 
@@ -51,8 +53,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     public static final int MAX_UPGRADE_LEVEL = 5;
     public static final int MAX_REPAIR_KIT_CAP = 5;
 
-    private static final int[] STAT_UPGRADE_COSTS = { 50, 100, 175, 275, 400 };
-    private static final int[] KIT_UPGRADE_COSTS = { 150, 300 };
+    // Rebalanced Upgrade Economy agar progresi terasa mantap dalam 1 playthrough
+    private static final int[] STAT_UPGRADE_COSTS = { 40, 80, 130, 200, 300 };
+    private static final int[] KIT_UPGRADE_COSTS = { 100, 200 };
 
     private final int baseMaxHp;
     private final int baseAttackDamage;
@@ -84,6 +87,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private int airJumpsRemaining = 1;
     private double doubleJumpFxTimer = 0.0;
 
+    // Kebal HANYA saat proteksi respawn (dash biasa tidak menghentikan damage)
     protected double respawnIFrameTimer = 0.0;
     protected double hitFlashTimer = 0.0;
     protected double knockbackLockTimer = 0.0;
@@ -112,15 +116,16 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     protected int activeMeleeEnergyGain = 0;
     protected int currentAttackId = 0;
     protected boolean activeMeleeIsAntiAir = false;
+    protected boolean activeMeleeIsSkill = false;
     protected Color activeSlashColor = new Color(45, 212, 191);
 
     private final List<Projectile> pendingProjectiles = new ArrayList<>();
     private double pendingShakeIntensity = 0.0;
     private double pendingShakeDuration = 0.0;
 
-    private final double[] ghostX = new double[5];
-    private final double[] ghostY = new double[5];
-    private final double[] ghostAlpha = new double[5];
+    private final double[] ghostX = new double[6];
+    private final double[] ghostY = new double[6];
+    private final double[] ghostAlpha = new double[6];
     private int ghostWriteIdx = 0;
     private double ghostSampleTimer = 0.0;
 
@@ -154,6 +159,23 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     protected abstract void useActiveSkill(boolean aimUp);
     protected abstract Color getPrimaryColor();
     protected abstract Color getVisorColor();
+
+    /**
+     * Hook polimorfik untuk pasif & bonus eksekusi (di-override oleh NeonPhantom).
+     */
+    public int computeMeleeDamageForTarget(Enemy target, boolean[] critOut) {
+        if (critOut != null && critOut.length > 0) {
+            critOut[0] = false;
+        }
+        return activeMeleeDamage;
+    }
+
+    /**
+     * Hook polimorfik saat Active Skill menumbangkan musuh (di-override NeonPhantom untuk Reset-on-Kill).
+     */
+    public boolean onSkillKillReward() {
+        return false;
+    }
 
     @Override
     public void update(double dt) {
@@ -220,8 +242,8 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         if (phaseDashTimer > 0.0) {
             phaseDashTimer = Math.max(0.0, phaseDashTimer - dt);
             if (phaseDashTimer <= 0.0) {
-                vx *= 0.30;
-                vy *= 0.35;
+                vx *= 0.25;
+                vy *= 0.30;
             }
         }
 
@@ -230,6 +252,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (meleeHitboxTimer <= 0.0) {
                 meleeHitboxTimer = 0.0;
                 activeMeleeHitbox = null;
+                activeMeleeIsSkill = false;
             }
         }
 
@@ -238,7 +261,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (healLockTimer <= 0.0) {
                 healLockTimer = 0.0;
                 if (healPending && isAlive()) {
-                    int healAmount = (int) Math.round(maxHp * 0.50);
+                    int healAmount = (int) Math.round(maxHp * 0.55);
                     hp = Math.min(maxHp, hp + healAmount);
                     healPending = false;
                     SoundManager.getInstance().play(Sfx.HEAL_COMPLETE);
@@ -264,9 +287,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (ghostSampleTimer <= 0.0) {
                 ghostX[ghostWriteIdx] = x;
                 ghostY[ghostWriteIdx] = y;
-                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.78 : 0.52;
+                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.85 : 0.48;
                 ghostWriteIdx = (ghostWriteIdx + 1) % ghostAlpha.length;
-                ghostSampleTimer = 0.038;
+                ghostSampleTimer = 0.032;
             }
         } else {
             ghostSampleTimer = 0.0;
@@ -303,7 +326,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             return;
         }
 
-        // 1. Dodge Roll (Dodge-Cancel prioritas tertinggi)
+        // 1. Tactical Dash (Dodge-Cancel untuk cepat keluar dari jangkauan serangan, TANPA i-frames)
         if (dodgeBufferTimer > 0.0 && canDodge()) {
             dodgeBufferTimer = 0.0;
             if (moveInputLeft && !moveInputRight) facingRight = false;
@@ -350,7 +373,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         if (healLockTimer > 0.0) {
             maxSpeed *= 0.35;
         } else if (attackLockTimer > 0.0) {
-            maxSpeed *= grounded ? 0.32 : 0.80;
+            maxSpeed *= grounded ? 0.36 : 0.84;
         }
 
         double targetVx = 0.0;
@@ -429,7 +452,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         }
 
         if (phaseDashTimer > 0.0) {
-            // Pertahankan vy Phase Dash
+            // Pertahankan vy Phantom Execution
         } else if (dodgeTimer > 0.0) {
             vy = 0.0;
         } else {
@@ -483,6 +506,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         attackLockTimer = 0.0;
         meleeHitboxTimer = 0.0;
         activeMeleeHitbox = null;
+        activeMeleeIsSkill = false;
         knockbackLockTimer = 0.0;
         if (healLockTimer > 0.0) {
             healLockTimer = 0.0;
@@ -502,6 +526,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.meleeWidth = reachWidth;
         this.meleeHeight = reachHeight;
         this.activeMeleeIsAntiAir = antiAir;
+        this.activeMeleeIsSkill = false;
 
         if (antiAir) {
             this.meleeOffsetX = facingRight ? -8.0 : (width - reachWidth + 8.0);
@@ -528,26 +553,27 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         }
     }
 
-    protected void triggerPhaseDash(double duration, double dashVx, double dashVy, int damage, double knockback) {
+    protected void triggerPhaseExecution(double duration, double dashVx, double dashVy, int damage, double knockback) {
         currentAttackId++;
         this.phaseDashTimer = duration;
         this.vx = dashVx;
         this.vy = dashVy;
         this.grounded = false;
         this.standingPlatform = null;
-        this.meleeWidth = width + 28;
-        this.meleeHeight = height + 10;
-        this.meleeOffsetX = -14;
-        this.meleeOffsetY = -5;
+        this.meleeWidth = width + 44;
+        this.meleeHeight = height + 18;
+        this.meleeOffsetX = -22;
+        this.meleeOffsetY = -9;
         this.activeMeleeIsAntiAir = dashVy < -10.0;
+        this.activeMeleeIsSkill = true;
         this.activeMeleeHitbox = new Rectangle2D.Double(x + meleeOffsetX, y + meleeOffsetY, meleeWidth, meleeHeight);
         this.meleeHitboxTimer = duration;
         this.meleeHitboxMaxDuration = duration;
         this.activeMeleeDamage = damage;
         this.activeMeleeKnockback = knockback;
         this.activeMeleeEnergyGain = 0;
-        this.activeSlashColor = new Color(232, 121, 249);
-        requestCameraShake(4.5, 0.14);
+        this.activeSlashColor = new Color(244, 114, 182);
+        requestCameraShake(5.5, 0.16);
         SoundManager.getInstance().play(Sfx.PHASE_DASH);
     }
 
@@ -627,17 +653,51 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         int finalDamage = amount;
         if (shieldTimer > 0.0) {
-            finalDamage = Math.max(1, (int) Math.round(amount * 0.20));
+            // Energy Shield meredam 70% damage combat
+            finalDamage = Math.max(1, (int) Math.round(amount * 0.30));
         }
 
         hp = Math.max(0, hp - finalDamage);
         hitFlashTimer = HIT_FLASH_DURATION;
         SoundManager.getInstance().play(Sfx.HIT_PLAYER);
-        knockbackLockTimer = 0.10;
+
+        // Selama Phantom Execution (Active Skill Assassin), tidak terpental knockback agar eksekusi tuntas
+        if (phaseDashTimer <= 0.0) {
+            dodgeTimer = 0.0; // Kena hit saat dash langsung membatalkan dash
+            knockbackLockTimer = 0.10;
+            vx = knockbackX;
+            vy = Math.min(vy, -145.0);
+            grounded = false;
+            standingPlatform = null;
+        }
+    }
+
+    /**
+     * Damage khusus jebakan lingkungan (LaserTrap): menembus dash biasa & tidak bisa di-cheese,
+     * hanya kebal saat proteksi respawn (Energy Shield tetap meredam sebagian).
+     */
+    public int takeHazardDamage(int amount, double knockbackX) {
+        if (!isAlive() || amount <= 0 || isRespawnProtected()) {
+            return 0;
+        }
+        int hpBefore = hp;
+        int finalDamage = (shieldTimer > 0.0)
+            ? Math.max(1, (int) Math.round(amount * 0.50))
+            : amount;
+
+        hp = Math.max(0, hp - finalDamage);
+        hitFlashTimer = HIT_FLASH_DURATION;
+        SoundManager.getInstance().play(Sfx.HIT_PLAYER);
+
+        dodgeTimer = 0.0;
+        phaseDashTimer = 0.0;
+        knockbackLockTimer = 0.14;
         vx = knockbackX;
-        vy = Math.min(vy, -150.0);
+        vy = Math.min(vy, -165.0);
         grounded = false;
         standingPlatform = null;
+
+        return hpBefore - hp;
     }
 
     @Override
@@ -649,8 +709,11 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     @Override
     public int getMaxHp() { return maxHp; }
 
+    /**
+     * Kebal HANYA saat proteksi Respawn. Dash biasa tidak menghentikan damage.
+     */
     public boolean isInvincible() {
-        return respawnIFrameTimer > 0.0 || dodgeTimer > 0.0 || phaseDashTimer > 0.0;
+        return respawnIFrameTimer > 0.0;
     }
 
     public boolean isRespawnProtected() { return respawnIFrameTimer > 0.0; }
@@ -661,6 +724,12 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         stamina = Math.max(0.0, stamina - amount);
         staminaRegenTimer = STAMINA_REGEN_DELAY;
         return true;
+    }
+
+    public void addStamina(double amount) {
+        if (amount > 0.0) {
+            stamina = Math.min(maxStamina, stamina + amount);
+        }
     }
 
     public boolean consumeEnergy(int amount) {
@@ -757,6 +826,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.phaseDashTimer = 0.0;
         this.activeMeleeHitbox = null;
         this.meleeHitboxTimer = 0.0;
+        this.activeMeleeIsSkill = false;
         this.airJumpsRemaining = 1;
         this.coyoteTimer = 0.0;
         this.jumpBufferTimer = 0.0;
@@ -777,7 +847,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (ghostAlpha[i] > 0.02) {
                 int gx = camera.worldToScreenX(ghostX[i]);
                 int gy = camera.worldToScreenY(ghostY[i]);
-                int alpha = (int) (ghostAlpha[i] * 175);
+                int alpha = (int) (ghostAlpha[i] * 185);
                 g2.setColor(new Color(trailColor.getRed(), trailColor.getGreen(), trailColor.getBlue(), alpha));
                 g2.fillRect(gx + 3, gy + 4, sw - 6, sh - 6);
             }
@@ -789,7 +859,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         int drawY = sy;
         int drawH = sh;
         if (dodgeTimer > 0.0) {
-            drawH = (int) (sh * 0.66);
+            drawH = (int) (sh * 0.72);
             drawY = sy + (sh - drawH);
         }
 
@@ -880,15 +950,24 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         Stroke prevStroke = g2.getStroke();
         Color outer = new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(),
-            (int) (185 * ratio));
-        Color core = new Color(240, 253, 250, (int) (245 * ratio));
+            (int) (200 * ratio));
+        Color core = new Color(255, 245, 252, (int) (250 * ratio));
 
         if (phaseDashTimer > 0.0) {
+            // Efek silang bilah eksekusi neon (Phantom Execution X-Slash)
             g2.setColor(new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(),
-                (int) (110 * ratio)));
+                (int) (75 * ratio)));
             g2.fillRect(mx, my, mw, mh);
+
+            g2.setStroke(new BasicStroke(8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(outer);
+            g2.drawLine(mx + 4, my + 8, mx + mw - 4, my + mh - 8);
+            g2.drawLine(mx + 4, my + mh - 8, mx + mw - 4, my + 8);
+
+            g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(core);
-            g2.drawRect(mx, my, mw - 1, mh - 1);
+            g2.drawLine(mx + 4, my + 8, mx + mw - 4, my + mh - 8);
+            g2.drawLine(mx + 4, my + mh - 8, mx + mw - 4, my + 8);
         } else if (activeMeleeIsAntiAir) {
             g2.setStroke(new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.setColor(outer);
@@ -922,6 +1001,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     public boolean didFallIntoPit() { return fellIntoPit; }
     public boolean isDodging() { return dodgeTimer > 0.0; }
     public boolean isPhaseDashing() { return phaseDashTimer > 0.0; }
+    public boolean isActiveMeleeSkill() { return activeMeleeIsSkill; }
     public boolean isHealing() { return healLockTimer > 0.0; }
     public boolean isShieldActive() { return shieldTimer > 0.0; }
     public double getShieldTimer() { return shieldTimer; }

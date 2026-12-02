@@ -82,6 +82,10 @@ public class GamePanel extends JPanel implements Runnable {
     private String shopFeedback = "Pilih modul peningkatan lalu tekan [ENTER / A / Klik].";
     private Color shopFeedbackColor = CYAN_ACCENT;
 
+    // State Layar Kematian (SIGNAL LOST)
+    private double deathScreenTimer = 0.0;
+    private int deathSelectedBtn = 0; // 0: Respawn, 1: Main Menu
+
     public GamePanel() {
         this.input = new InputHandler();
         this.camera = new Camera(SCREEN_WIDTH, SCREEN_HEIGHT);
@@ -198,6 +202,9 @@ public class GamePanel extends JPanel implements Runnable {
             case SHOP:
                 updateShopState();
                 return;
+            case DEAD:
+                updateDeadState(dt);
+                return;
             case VICTORY:
                 updateVictoryState();
                 return;
@@ -218,7 +225,9 @@ public class GamePanel extends JPanel implements Runnable {
             || currentState == GameState.SHOP);
         sm.setDucked(shouldDuck);
 
-        if (currentState == GameState.MAIN_MENU
+        if (currentState == GameState.DEAD) {
+            sm.setBgmTrack(BgmTrack.NONE);
+        } else if (currentState == GameState.MAIN_MENU
                 || currentState == GameState.CHAR_SELECT
                 || currentState == GameState.PROLOGUE) {
             sm.setBgmTrack(BgmTrack.MENU);
@@ -371,7 +380,12 @@ public class GamePanel extends JPanel implements Runnable {
             }
         }
 
-        if (worldManager.consumeVictoryRequest()) {
+        if (worldManager.consumeDeathScreenRequest()) {
+            deathScreenTimer = 0.0;
+            deathSelectedBtn = 0;
+            currentState = GameState.DEAD;
+            input.resetAllKeys();
+        } else if (worldManager.consumeVictoryRequest()) {
             currentState = GameState.VICTORY;
             input.resetAllKeys();
         } else if (worldManager.consumeDialogRequest()) {
@@ -385,6 +399,41 @@ public class GamePanel extends JPanel implements Runnable {
             shopFeedbackColor = CYAN_ACCENT;
             currentState = GameState.SHOP;
             input.resetAllKeys();
+        }
+    }
+
+    private void updateDeadState(double dt) {
+        deathScreenTimer += dt;
+        // Jeda aman 0,35 detik agar tidak tidak sengaja kepencet Respawn saat mati
+        if (deathScreenTimer < 0.35) {
+            return;
+        }
+
+        if (input.isKeyJustPressed(KeyEvent.VK_A) || input.isKeyJustPressed(KeyEvent.VK_LEFT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_LEFT) || input.getXbox().isJustPressed(XboxInput.LS_LEFT)) {
+            deathSelectedBtn = 0;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+        } else if (input.isKeyJustPressed(KeyEvent.VK_D) || input.isKeyJustPressed(KeyEvent.VK_RIGHT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_RIGHT) || input.getXbox().isJustPressed(XboxInput.LS_RIGHT)) {
+            deathSelectedBtn = 1;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+        } else if (input.isKeyJustPressed(KeyEvent.VK_M) || input.getXbox().isJustPressed(XboxInput.B)) {
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+            currentState = GameState.MAIN_MENU;
+            input.resetAllKeys();
+        } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
+                || input.getXbox().isJustPressed(XboxInput.A)) {
+            if (deathSelectedBtn == 0) {
+                worldManager.confirmRespawn();
+                lastTrackedBoss = null;
+                bossTrailRatio = 1.0;
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+            } else {
+                SoundManager.getInstance().play(Sfx.UI_MOVE);
+                currentState = GameState.MAIN_MENU;
+                input.resetAllKeys();
+            }
         }
     }
 
@@ -661,6 +710,25 @@ public class GamePanel extends JPanel implements Runnable {
                 input.resetAllKeys();
                 break;
 
+            case DEAD:
+                if (deathScreenTimer >= 0.35) {
+                    int btnY = 474;
+                    if (my >= btnY && my <= btnY + 48) {
+                        if (mx >= 330 && mx <= 680) {
+                            worldManager.confirmRespawn();
+                            lastTrackedBoss = null;
+                            bossTrailRatio = 1.0;
+                            currentState = GameState.PLAYING;
+                            input.resetAllKeys();
+                        } else if (mx >= 710 && mx <= 950) {
+                            SoundManager.getInstance().play(Sfx.UI_MOVE);
+                            currentState = GameState.MAIN_MENU;
+                            input.resetAllKeys();
+                        }
+                    }
+                }
+                break;
+
             case VICTORY:
                 handleVictoryMouseClick(mx, my);
                 break;
@@ -795,7 +863,9 @@ public class GamePanel extends JPanel implements Runnable {
         drawHud(g2);
         drawBossHealthBar(g2);
 
-        if (currentState == GameState.VICTORY) {
+        if (currentState == GameState.DEAD) {
+            drawDeathOverlay(g2);
+        } else if (currentState == GameState.VICTORY) {
             drawVictoryOverlay(g2);
         } else if (currentState == GameState.DIALOG) {
             drawDialogOverlay(g2, interactKey);
@@ -863,6 +933,82 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setColor(new Color(248, 113, 113));
         g2.drawRect(bx, by, barW - 1, barH - 1);
+    }
+
+    private void drawDeathOverlay(Graphics2D g2) {
+        double fade = Math.min(1.0, deathScreenTimer / 0.50);
+
+        // Gelap-merah dramatis menyeluruh (Cyberpunk Signal Lost / Wasted feel)
+        g2.setColor(new Color(14, 4, 8, (int) (205 * fade)));
+        g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+        // Vignette merah di tepi atas & bawah
+        int edgeAlpha = (int) (95 * fade);
+        g2.setColor(new Color(185, 28, 28, edgeAlpha));
+        g2.fillRect(0, 0, SCREEN_WIDTH, 44);
+        g2.fillRect(0, SCREEN_HEIGHT - 44, SCREEN_WIDTH, 44);
+
+        // Pita tengah sinematik
+        int bandY = 196;
+        int bandH = 248;
+        g2.setColor(new Color(10, 14, 24, (int) (242 * fade)));
+        g2.fillRect(0, bandY, SCREEN_WIDTH, bandH);
+        g2.setColor(new Color(239, 68, 68, (int) (240 * fade)));
+        g2.fillRect(0, bandY, SCREEN_WIDTH, 3);
+        g2.fillRect(0, bandY + bandH - 3, SCREEN_WIDTH, 3);
+
+        // Judul Utama: SIGNAL LOST
+        int titleAlpha = (int) (255 * fade);
+        g2.setFont(new Font("Consolas", Font.BOLD, 74));
+        g2.setColor(new Color(90, 12, 18, titleAlpha));
+        g2.drawString("SIGNAL LOST", 412, 294);
+        g2.setColor(new Color(239, 68, 68, titleAlpha));
+        g2.drawString("SIGNAL LOST", 408, 290);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 16));
+        g2.setColor(new Color(250, 204, 21, titleAlpha));
+        g2.drawString("//  NEURAL UPLINK SEVERED  —  UNIT OFFLINE  //", 424, 326);
+
+        // Informasi penyebab kematian & status Data Core SP
+        g2.setFont(new Font("Consolas", Font.PLAIN, 15));
+        g2.setColor(new Color(226, 232, 240, titleAlpha));
+        String cause = worldManager.getLastDeathCause();
+        g2.drawString(cause, Math.max(80, (SCREEN_WIDTH - cause.length() * 9) / 2), 372);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 15));
+        g2.setColor(new Color(251, 146, 60, titleAlpha));
+        String spStatus = worldManager.getLastDeathSpStatus();
+        g2.drawString(spStatus, Math.max(80, (SCREEN_WIDTH - spStatus.length() * 9) / 2), 404);
+
+        // Tombol Respawn & Main Menu (muncul halus setelah 0,30 dtk)
+        if (deathScreenTimer >= 0.30) {
+            int btnY = 474;
+            boolean respawnSel = (deathSelectedBtn == 0);
+            boolean menuSel = (deathSelectedBtn == 1);
+
+            g2.setColor(respawnSel ? new Color(15, 118, 110) : new Color(22, 34, 54));
+            g2.fillRect(330, btnY, 350, 48);
+            g2.setColor(respawnSel ? CYAN_ACCENT : new Color(71, 85, 105));
+            g2.drawRect(330, btnY, 349, 47);
+            if (respawnSel) {
+                g2.setColor(AMBER_ACCENT);
+                g2.fillRect(330, btnY, 6, 48);
+            }
+            g2.setFont(new Font("Consolas", Font.BOLD, 15));
+            g2.setColor(respawnSel ? AMBER_ACCENT : TEXT_LIGHT);
+            g2.drawString("[ENTER / A] RESPAWN (SEKTOR " + worldManager.getCheckpointMapId() + ")", 354, btnY + 30);
+
+            g2.setColor(menuSel ? new Color(75, 28, 38) : new Color(22, 34, 54));
+            g2.fillRect(710, btnY, 240, 48);
+            g2.setColor(menuSel ? RED_ACCENT : new Color(71, 85, 105));
+            g2.drawRect(710, btnY, 239, 47);
+            g2.setColor(menuSel ? AMBER_ACCENT : TEXT_LIGHT);
+            g2.drawString("[M / B] MAIN MENU", 752, btnY + 30);
+
+            g2.setFont(new Font("Consolas", Font.PLAIN, 12));
+            g2.setColor(TEXT_MUTED);
+            g2.drawString("Klik tombol atau gunakan [A/D / ENTER / A] untuk melanjutkan operasi", 408, btnY + 76);
+        }
     }
 
     private void drawVictoryOverlay(Graphics2D g2) {

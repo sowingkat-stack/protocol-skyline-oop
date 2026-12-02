@@ -43,15 +43,15 @@ public class FinalBossVex extends Boss {
     private double sweepLaserY;
     private double mechPulse = 0.0;
 
-    private static final double CHASE_SPEED_P1 = 155.0;
-    private static final double CHASE_SPEED_P2 = 195.0;
-    private static final double OVERDRIVE_DASH_SPEED = 720.0;
+    private static final double CHASE_SPEED_P1 = 150.0;
+    private static final double CHASE_SPEED_P2 = 185.0;
+    private static final double OVERDRIVE_DASH_SPEED = 660.0;
 
     public FinalBossVex(double x, double floorY, double arenaMinX, double arenaMaxX) {
         super(
             "KOMANDAN VEX  //  MECH SOVEREIGN",
             x, floorY - 106.0, 76.0, 106.0,
-            600, 500,
+            620, 500,
             arenaMinX, arenaMaxX, 99999.0 // Dipicu eksplisit lewat FogGate
         );
         this.floorY = floorY;
@@ -234,15 +234,15 @@ public class FinalBossVex extends Boss {
             if (cycle == 0) {
                 currentPattern = AttackPattern.SWEEPING_LASER;
                 sweepLaserY = floorY - 56.0;
-                enterState(AIState.TELEGRAPH, 0.72);
+                enterState(AIState.TELEGRAPH, 0.85);
             } else if (cycle == 1) {
                 currentPattern = AttackPattern.OVERDRIVE_DASH;
-                enterState(AIState.TELEGRAPH, 0.50);
+                enterState(AIState.TELEGRAPH, 0.60);
             } else {
                 currentPattern = AttackPattern.ORBITAL_BARRAGE;
                 aimDirX = dx / dist;
                 aimDirY = dy / dist;
-                enterState(AIState.TELEGRAPH, 0.58);
+                enterState(AIState.TELEGRAPH, 0.64);
             }
         } else {
             vx = facingRight ? CHASE_SPEED_P2 : -CHASE_SPEED_P2;
@@ -254,22 +254,22 @@ public class FinalBossVex extends Boss {
 
         switch (currentPattern) {
             case TITAN_CLEAVE:
-                vx = facingRight ? 310.0 : -310.0;
-                activeAttackDamage = 32;
-                activeAttackKnockback = facingRight ? 380.0 : -380.0;
+                vx = facingRight ? 275.0 : -275.0;
+                activeAttackDamage = 28;
+                activeAttackKnockback = facingRight ? 360.0 : -360.0;
                 enterState(AIState.ATTACK, 0.22);
                 requestCameraShake(4.8, 0.14);
                 break;
 
             case PLASMA_VOLLEY: {
                 double baseA = Math.atan2(aimDirY, aimDirX);
-                double[] spread = { -0.22, 0.0, 0.22 };
+                double[] spread = { -0.24, 0.0, 0.24 };
                 for (double off : spread) {
                     double a = baseA + off;
                     spawnProjectile(Projectile.createEnemyBolt(
                         getCenterX() - 8, y + 36,
-                        Math.cos(a) * 560.0, Math.sin(a) * 560.0,
-                        20, new Color(239, 68, 68)
+                        Math.cos(a) * 490.0, Math.sin(a) * 490.0,
+                        18, new Color(239, 68, 68)
                     ));
                 }
                 enterState(AIState.ATTACK, 0.16);
@@ -279,10 +279,10 @@ public class FinalBossVex extends Boss {
 
             case CORE_SLAM:
                 vx = 0.0;
-                activeAttackDamage = 28;
-                activeAttackKnockback = facingRight ? 360.0 : -360.0;
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 24));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 24));
+                activeAttackDamage = 26;
+                activeAttackKnockback = facingRight ? 340.0 : -340.0;
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 22));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 22));
                 enterState(AIState.ATTACK, 0.24);
                 requestCameraShake(8.0, 0.24);
                 break;
@@ -294,34 +294,34 @@ public class FinalBossVex extends Boss {
                     ? Math.max(120.0, arenaMaxX - (x + width - 4))
                     : Math.max(120.0, (x + 4) - arenaMinX);
                 spawnProjectile(Projectile.createSweepingLaser(
-                    laserX, sweepLaserY - 14.0, laserW, 28.0, facingRight, 36
+                    laserX, sweepLaserY - 14.0, laserW, 28.0, facingRight, 32
                 ));
-                enterState(AIState.ATTACK, 0.36);
+                enterState(AIState.ATTACK, 0.34);
                 requestCameraShake(9.0, 0.30);
                 break;
             }
 
             case OVERDRIVE_DASH:
                 vx = facingRight ? OVERDRIVE_DASH_SPEED : -OVERDRIVE_DASH_SPEED;
-                activeAttackDamage = 34;
-                activeAttackKnockback = facingRight ? 420.0 : -420.0;
+                activeAttackDamage = 28;
+                activeAttackKnockback = facingRight ? 390.0 : -390.0;
                 enterState(AIState.ATTACK, 0.42);
                 requestCameraShake(5.5, 0.16);
                 break;
 
             case ORBITAL_BARRAGE: {
                 double baseA = Math.atan2(aimDirY, aimDirX);
-                double[] spread = { -0.42, -0.21, 0.0, 0.21, 0.42 };
+                double[] spread = { -0.44, -0.22, 0.0, 0.22, 0.44 };
                 for (double off : spread) {
                     double a = baseA + off;
                     spawnProjectile(Projectile.createEnemyBolt(
                         getCenterX() - 8, y + 32,
-                        Math.cos(a) * 540.0, Math.sin(a) * 540.0,
-                        18, new Color(251, 146, 60)
+                        Math.cos(a) * 470.0, Math.sin(a) * 470.0,
+                        16, new Color(251, 146, 60)
                     ));
                 }
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 22));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 22));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 20));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 20));
                 enterState(AIState.ATTACK, 0.20);
                 requestCameraShake(6.5, 0.20);
                 break;
@@ -366,7 +366,7 @@ public class FinalBossVex extends Boss {
         } else if (currentPattern == AttackPattern.CORE_SLAM) {
             activeAttackHitbox = new Rectangle2D.Double(x - 42, y + height - 48, width + 84, 48);
         } else if (currentPattern == AttackPattern.OVERDRIVE_DASH) {
-            activeAttackHitbox = new Rectangle2D.Double(x - 14, y + 10, width + 28, height - 12);
+            activeAttackHitbox = new Rectangle2D.Double(x - 10, y + 24, width + 20, height - 24);
         } else {
             activeAttackHitbox = null;
         }

@@ -24,15 +24,15 @@ public class Drone extends Enemy {
     private static final double AGGRO_RANGE = 470.0;
     private static final double PREFERRED_DIST = 200.0;
 
-    private static final double TELEGRAPH_TIME = 0.52;
+    private static final double TELEGRAPH_TIME = 0.56;
     private static final double ATTACK_TIME = 0.14;
-    private static final double RECOVERY_TIME = 0.85;
+    private static final double RECOVERY_TIME = 0.90;
 
-    private static final double BOLT_SPEED = 480.0;
-    private static final int BOLT_DAMAGE = 16;
+    private static final double BOLT_SPEED = 445.0;
+    private static final int BOLT_DAMAGE = 15;
 
     public Drone(double x, double y, double patrolMinX, double patrolMaxX) {
-        super(x, y, 38, 28, 50, 22);
+        super(x, y, 38, 28, 50, 28);
         this.patrolMinX = patrolMinX;
         this.patrolMaxX = patrolMaxX;
         this.baseHoverY = y;

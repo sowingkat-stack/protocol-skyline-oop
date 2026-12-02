@@ -8,14 +8,14 @@ import java.awt.Color;
 
 public class TechnoArcanist extends PlayableCharacter {
 
-    private static final int BASE_HP = 95;
+    private static final int BASE_HP = 100;
     private static final double BASE_STAMINA = 100.0;
     private static final double BASE_SPEED = 3.9;
-    private static final int BASE_ATK = 17;
+    private static final int BASE_ATK = 16;
 
-    private static final int ENERGY_GAIN_PER_HIT = 12;
+    private static final int ENERGY_GAIN_PER_HIT = 10;
     private static final int BEAM_ENERGY_COST = 50;
-    private static final int BASE_BEAM_DAMAGE = 58;
+    private static final int BASE_BEAM_DAMAGE = 64;
 
     public TechnoArcanist(double x, double y) {
         super(x, y, BASE_HP, BASE_STAMINA, BASE_SPEED, BASE_ATK);
@@ -67,8 +67,8 @@ public class TechnoArcanist extends PlayableCharacter {
         spawnProjectile(Projectile.createArcanistBolt(spawnX, spawnY, dirX, dirY, getAttackDamage(), ENERGY_GAIN_PER_HIT));
         SoundManager.getInstance().play(Sfx.SHOOT_PLAYER, 0.85f);
 
-        this.attackLockTimer = 0.09;
-        this.attackCooldownTimer = 0.22;
+        this.attackLockTimer = 0.11;
+        this.attackCooldownTimer = 0.30;
     }
 
     @Override
@@ -76,7 +76,7 @@ public class TechnoArcanist extends PlayableCharacter {
         if (!consumeEnergy(BEAM_ENERGY_COST)) {
             return;
         }
-        int beamDamage = BASE_BEAM_DAMAGE + (getAtkUpgradeLv() * 8);
+        int beamDamage = BASE_BEAM_DAMAGE + (getAtkUpgradeLv() * 9);
 
         if (aimUp) {
             spawnProjectile(Projectile.createVerticalChargedBeam(getCenterX(), y - 2, beamDamage));
@@ -89,7 +89,7 @@ public class TechnoArcanist extends PlayableCharacter {
         }
 
         this.attackLockTimer = 0.18;
-        this.attackCooldownTimer = 0.30;
+        this.attackCooldownTimer = 0.32;
         requestCameraShake(7.5, 0.22);
         SoundManager.getInstance().play(Sfx.CHARGED_BEAM);
     }

@@ -45,8 +45,9 @@ public abstract class Enemy extends Entity implements Damageable {
     protected double knockbackLockTimer = 0.0;
     protected boolean knockbackImmune = false;
 
-    // Anti multi-hit dari 1 ayunan pemain
+    // Anti multi-hit dari 1 ayunan pemain + pelacak eksekusi skill
     private int lastHitByPlayerAttackId = -1;
+    private boolean lastHitWasSkill = false;
 
     // Hitbox serangan melee musuh (1 serangan = maksimal 1x melukai pemain)
     protected Rectangle2D.Double activeAttackHitbox = null;
@@ -243,6 +244,7 @@ public abstract class Enemy extends Entity implements Damageable {
         this.hitFlashTimer = 0.0;
         this.knockbackLockTimer = 0.0;
         this.lastHitByPlayerAttackId = -1;
+        this.lastHitWasSkill = false;
         this.activeAttackHitbox = null;
         this.playerHitThisAttack = false;
         this.pendingProjectiles.clear();
@@ -292,6 +294,9 @@ public abstract class Enemy extends Entity implements Damageable {
 
     @Override
     public int getMaxHp() { return maxHp; }
+
+    public boolean wasLastHitBySkill() { return lastHitWasSkill; }
+    public void setLastHitWasSkill(boolean lastHitWasSkill) { this.lastHitWasSkill = lastHitWasSkill; }
 
     public int getSkillPointReward() { return skillPointReward; }
     public AIState getAiState() { return aiState; }

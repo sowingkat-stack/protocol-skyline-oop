@@ -36,7 +36,7 @@ public class WardenBoss extends Boss {
         super(
             "WARDEN-02  //  HEAVY AEGIS UNIT",
             x, floorY - 86.0, 64.0, 86.0,
-            360, 150,
+            380, 180,
             arenaMinX, arenaMaxX, triggerX
         );
         this.floorY = floorY;
@@ -85,7 +85,7 @@ public class WardenBoss extends Boss {
                         ? AttackPattern.SEISMIC_SLAM
                         : AttackPattern.PLASMA_CLEAVE;
                     patternCounter++;
-                    double teleTime = (currentPattern == AttackPattern.SEISMIC_SLAM ? 0.66 : 0.56) * speedScale;
+                    double teleTime = (currentPattern == AttackPattern.SEISMIC_SLAM ? 0.70 : 0.62) * speedScale;
                     enterState(AIState.TELEGRAPH, teleTime);
                 } else if (absDx <= 430.0 && stateTimer <= 0.0) {
                     vx = 0.0;
@@ -94,7 +94,7 @@ public class WardenBoss extends Boss {
                         ? AttackPattern.BULL_CHARGE
                         : AttackPattern.SEISMIC_SLAM;
                     patternCounter++;
-                    double teleTime = (currentPattern == AttackPattern.BULL_CHARGE ? 0.60 : 0.64) * speedScale;
+                    double teleTime = (currentPattern == AttackPattern.BULL_CHARGE ? 0.68 : 0.70) * speedScale;
                     enterState(AIState.TELEGRAPH, teleTime);
                 } else {
                     vx = facingRight ? CHASE_SPEED : -CHASE_SPEED;
@@ -148,30 +148,29 @@ public class WardenBoss extends Boss {
 
         switch (currentPattern) {
             case PLASMA_CLEAVE:
-                vx = facingRight ? 270.0 : -270.0;
-                activeAttackDamage = 30;
-                activeAttackKnockback = facingRight ? 360.0 : -360.0;
+                vx = facingRight ? 240.0 : -240.0;
+                activeAttackDamage = 26;
+                activeAttackKnockback = facingRight ? 340.0 : -340.0;
                 enterState(AIState.ATTACK, 0.22);
                 requestCameraShake(4.0, 0.12);
                 break;
 
             case SEISMIC_SLAM:
                 vx = 0.0;
-                activeAttackDamage = 26;
-                activeAttackKnockback = facingRight ? 320.0 : -320.0;
+                activeAttackDamage = 24;
+                activeAttackKnockback = facingRight ? 310.0 : -310.0;
                 enterState(AIState.ATTACK, 0.24);
-                // Luncurkan 2 Floor Shockwave ke kiri & kanan arena
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 24));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 24));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 48, floorY, false, 22));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 22));
                 slamShockwaveFired = true;
                 requestCameraShake(8.0, 0.24);
                 break;
 
             case BULL_CHARGE:
                 vx = facingRight ? CHARGE_SPEED : -CHARGE_SPEED;
-                activeAttackDamage = 28;
-                activeAttackKnockback = facingRight ? 400.0 : -400.0;
-                enterState(AIState.ATTACK, 0.48);
+                activeAttackDamage = 25;
+                activeAttackKnockback = facingRight ? 370.0 : -370.0;
+                enterState(AIState.ATTACK, 0.46);
                 requestCameraShake(4.5, 0.16);
                 break;
 
@@ -204,7 +203,7 @@ public class WardenBoss extends Boss {
         } else if (currentPattern == AttackPattern.SEISMIC_SLAM) {
             activeAttackHitbox = new Rectangle2D.Double(x - 36, y + height - 44, width + 72, 44);
         } else if (currentPattern == AttackPattern.BULL_CHARGE) {
-            activeAttackHitbox = new Rectangle2D.Double(x - 8, y + 8, width + 16, height - 10);
+            activeAttackHitbox = new Rectangle2D.Double(x - 6, y + 18, width + 12, height - 18);
         }
     }
 

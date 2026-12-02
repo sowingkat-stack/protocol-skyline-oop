@@ -19,15 +19,15 @@ public class PatrolAndroid extends Enemy {
     private static final double AGGRO_RANGE = 340.0;
     private static final double ATTACK_RANGE = 76.0;
 
-    private static final double TELEGRAPH_TIME = 0.48;
+    private static final double TELEGRAPH_TIME = 0.52;
     private static final double ATTACK_TIME = 0.18;
-    private static final double RECOVERY_TIME = 0.65;
+    private static final double RECOVERY_TIME = 0.72;
 
-    private static final int MELEE_DAMAGE = 20;
-    private static final double MELEE_KNOCKBACK = 260.0;
+    private static final int MELEE_DAMAGE = 18;
+    private static final double MELEE_KNOCKBACK = 240.0;
 
     public PatrolAndroid(double x, double y, double patrolMinX, double patrolMaxX) {
-        super(x, y, 36, 54, 70, 25);
+        super(x, y, 36, 54, 75, 30);
         this.patrolMinX = patrolMinX;
         this.patrolMaxX = patrolMaxX;
         this.facingRight = true;
@@ -95,7 +95,7 @@ public class PatrolAndroid extends Enemy {
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
                     // Meluncur ringan ke depan sambil menebas
-                    vx = facingRight ? 260.0 : -260.0;
+                    vx = facingRight ? 210.0 : -210.0;
                     activeAttackDamage = MELEE_DAMAGE;
                     activeAttackKnockback = facingRight ? MELEE_KNOCKBACK : -MELEE_KNOCKBACK;
                     playerHitThisAttack = false;

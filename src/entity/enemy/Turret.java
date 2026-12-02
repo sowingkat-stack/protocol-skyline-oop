@@ -12,18 +12,18 @@ import java.util.List;
 public class Turret extends Enemy {
 
     private static final double SIGHT_RANGE = 560.0;
-    private static final double TELEGRAPH_TIME = 0.55;
+    private static final double TELEGRAPH_TIME = 0.60;
     private static final double ATTACK_TIME = 0.12;
-    private static final double RECOVERY_TIME = 0.95;
+    private static final double RECOVERY_TIME = 1.00;
 
-    private static final double BOLT_SPEED = 560.0;
-    private static final int BOLT_DAMAGE = 18;
+    private static final double BOLT_SPEED = 490.0;
+    private static final int BOLT_DAMAGE = 16;
 
     private double lockedDirX = -1.0;
     private double lockedDirY = 0.0;
 
     public Turret(double x, double y) {
-        super(x, y, 40, 40, 55, 20);
+        super(x, y, 40, 40, 60, 25);
         this.knockbackImmune = true;
         this.facingRight = false;
     }

@@ -2,19 +2,26 @@ package entity.player;
 
 import core.SoundManager;
 import core.SoundManager.Sfx;
+import entity.enemy.Enemy;
 
 import java.awt.Color;
 
+/**
+ * Remake Role Assassin: NEON-PHANTOM
+ * - Pasif BACKSTAB / EXECUTE: +35% CRIT damage saat menyerang punggung musuh atau fase RECOVERY.
+ * - Active Skill PHANTOM EXECUTION (35 ENG): Melesat cepat menembus target dengan ledakan tebasan
+ *   (60 + 9/lv DMG; x1.42 CRIT jika musuh HP <= 45% atau RECOVERY) + KILL RESET (+20 ENG & +35 STA).
+ */
 public class NeonPhantom extends PlayableCharacter {
 
-    private static final int BASE_HP = 115;
-    private static final double BASE_STAMINA = 120.0;
-    private static final double BASE_SPEED = 4.9;
-    private static final int BASE_ATK = 15;
+    private static final int BASE_HP = 110;
+    private static final double BASE_STAMINA = 130.0;
+    private static final double BASE_SPEED = 5.0;
+    private static final int BASE_ATK = 17;
 
-    private static final int ENERGY_GAIN_PER_HIT = 12;
-    private static final int DASH_ENERGY_COST = 35;
-    private static final int BASE_DASH_DAMAGE = 35;
+    private static final int ENERGY_GAIN_PER_HIT = 14;
+    private static final int EXECUTION_ENERGY_COST = 35;
+    private static final int BASE_EXECUTION_DAMAGE = 60;
 
     public NeonPhantom(double x, double y) {
         super(x, y, BASE_HP, BASE_STAMINA, BASE_SPEED, BASE_ATK);
@@ -27,43 +34,82 @@ public class NeonPhantom extends PlayableCharacter {
     public String getRoleName() { return "Assassin"; }
 
     @Override
-    public String getSkillName() { return "Phase Dash"; }
+    public String getSkillName() { return "Phantom Execution"; }
 
     @Override
-    public int getSkillEnergyCost() { return DASH_ENERGY_COST; }
+    public int getSkillEnergyCost() { return EXECUTION_ENERGY_COST; }
 
     @Override
     protected void performBasicAttack(boolean aimUp) {
         SoundManager.getInstance().play(Sfx.SLASH_FAST);
         if (aimUp) {
             triggerMeleeAttack(
-                64.0, 70.0, 0.10, 0.09, 0.18,
+                66.0, 74.0, 0.11, 0.09, 0.20,
                 getAttackDamage(), 170.0, ENERGY_GAIN_PER_HIT,
                 new Color(232, 121, 249), true, 0.0
             );
         } else {
             triggerMeleeAttack(
-                58.0, 40.0, 0.10, 0.09, 0.18,
-                getAttackDamage(), 190.0, ENERGY_GAIN_PER_HIT,
-                new Color(232, 121, 249), false, 150.0
+                62.0, 42.0, 0.11, 0.09, 0.20,
+                getAttackDamage(), 195.0, ENERGY_GAIN_PER_HIT,
+                new Color(232, 121, 249), false, 155.0
             );
         }
     }
 
     @Override
     protected void useActiveSkill(boolean aimUp) {
-        if (!consumeEnergy(DASH_ENERGY_COST)) {
+        if (!consumeEnergy(EXECUTION_ENERGY_COST)) {
             return;
         }
-        int dashDamage = BASE_DASH_DAMAGE + (getAtkUpgradeLv() * 6);
+        int execDamage = BASE_EXECUTION_DAMAGE + (getAtkUpgradeLv() * 9);
         if (aimUp) {
-            double dashVx = facingRight ? 620.0 : -620.0;
-            double dashVy = -580.0;
-            triggerPhaseDash(0.22, dashVx, dashVy, dashDamage, 240.0);
+            // Diagonal Anti-Air Execution menebas Drone & VALKYRIE-07
+            double dashVx = facingRight ? 660.0 : -660.0;
+            double dashVy = -600.0;
+            triggerPhaseExecution(0.20, dashVx, dashVy, execDamage, 260.0);
         } else {
-            double dashVx = facingRight ? 880.0 : -880.0;
-            triggerPhaseDash(0.22, dashVx, 0.0, dashDamage, 250.0);
+            double dashVx = facingRight ? 940.0 : -940.0;
+            triggerPhaseExecution(0.20, dashVx, 0.0, execDamage, 280.0);
         }
+    }
+
+    @Override
+    public int computeMeleeDamageForTarget(Enemy target, boolean[] critOut) {
+        int dmg = activeMeleeDamage;
+        boolean crit = false;
+
+        if (target != null) {
+            boolean targetRecovering = (target.getAiState() == Enemy.AIState.RECOVERY);
+            if (activeMeleeIsSkill) {
+                boolean lowHp = target.getHp() <= (int) Math.round(target.getMaxHp() * 0.45);
+                if (lowHp || targetRecovering) {
+                    dmg = (int) Math.round(dmg * 1.42);
+                    crit = true;
+                }
+            } else {
+                boolean backstab = (facingRight && target.isFacingRight() && getCenterX() < target.getCenterX())
+                    || (!facingRight && !target.isFacingRight() && getCenterX() > target.getCenterX());
+                if (backstab || targetRecovering) {
+                    dmg = (int) Math.round(dmg * 1.35);
+                    crit = true;
+                }
+            }
+        }
+
+        if (critOut != null && critOut.length > 0) {
+            critOut[0] = crit;
+        }
+        return dmg;
+    }
+
+    @Override
+    public boolean onSkillKillReward() {
+        addEnergy(20);
+        addStamina(35.0);
+        attackCooldownTimer = 0.0;
+        dodgeCooldownTimer = 0.0;
+        return true;
     }
 
     @Override

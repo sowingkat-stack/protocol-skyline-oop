@@ -99,12 +99,15 @@ public class WorldManager implements WorldContext {
     private boolean finalBossDefeated = false;
     private boolean inBossFight = false;
 
-    // Sinyal transisi UI ke GamePanel (Dialog, Shop, Victory)
+    // Sinyal transisi UI ke GamePanel (Dialog, Shop, Death Screen, Victory)
     private boolean dialogRequested = false;
     private String pendingDialogSpeaker = "";
     private String pendingDialogText = "";
     private boolean shopRequested = false;
     private boolean victoryRequested = false;
+    private boolean deathScreenRequested = false;
+    private String lastDeathCause = "";
+    private String lastDeathSpStatus = "";
 
     private double portalCooldown = 0.0;
 
@@ -140,6 +143,9 @@ public class WorldManager implements WorldContext {
         dialogRequested = false;
         shopRequested = false;
         victoryRequested = false;
+        deathScreenRequested = false;
+        lastDeathCause = "";
+        lastDeathSpStatus = "";
         projectiles.clear();
         floatingTexts.clear();
 
@@ -268,11 +274,11 @@ public class WorldManager implements WorldContext {
         m.addPlatform(new MovingPlatform(620, 540, 170, 24, 910, 540, 130));
         m.addPlatform(new Platform(1120, 540, 620, 180));
         m.addPlatform(new Platform(1360, 448, 260, 22));
-        m.addHazard(new LaserTrap(1275, 420, 10, 120, 22, 1.8, 1.5, 0.0));
-        m.addHazard(new LaserTrap(1650, 420, 10, 120, 22, 1.8, 1.5, 1.4));
+        m.addHazard(new LaserTrap(1275, 420, 10, 120, 24, 2.0, 1.35, 0.0));
+        m.addHazard(new LaserTrap(1650, 420, 10, 120, 24, 2.0, 1.35, 1.4));
 
         m.addPlatform(new Platform(1860, 520, 190, 200));
-        m.addHazard(new LaserTrap(1950, 405, 10, 115, 22, 1.7, 1.4, 0.7));
+        m.addHazard(new LaserTrap(1950, 405, 10, 115, 24, 1.9, 1.30, 0.7));
         m.addPlatform(new MovingPlatform(2100, 520, 160, 24, 2100, 440, 85));
 
         Platform bossArena = new Platform(2320, 480, 880, 240);
@@ -310,12 +316,12 @@ public class WorldManager implements WorldContext {
         m.addPlatform(new Platform(460, 490, 140, 22));
         m.addPlatform(new Platform(640, 405, 200, 22));
         m.addPlatform(new Platform(900, 360, 460, 24));
-        m.addHazard(new LaserTrap(1080, 240, 10, 120, 24, 1.5, 1.5, 0.2));
-        m.addHazard(new LaserTrap(1260, 240, 10, 120, 24, 1.5, 1.5, 1.5));
+        m.addHazard(new LaserTrap(1080, 240, 10, 120, 26, 1.75, 1.35, 0.2));
+        m.addHazard(new LaserTrap(1260, 240, 10, 120, 26, 1.75, 1.35, 1.5));
 
         m.addPlatform(new MovingPlatform(1410, 360, 150, 24, 1610, 360, 145));
         m.addPlatform(new Platform(1800, 380, 320, 24));
-        m.addHazard(new LaserTrap(1560, 460, 10, 120, 24, 1.7, 1.4, 0.9));
+        m.addHazard(new LaserTrap(1560, 460, 10, 120, 26, 1.85, 1.30, 0.9));
 
         Platform bossArena = new Platform(2350, 540, 1050, 180);
         bossArena.setColors(new Color(34, 24, 52), new Color(192, 132, 252), new Color(84, 56, 114));
@@ -528,9 +534,9 @@ public class WorldManager implements WorldContext {
         Rectangle2D.Double playerHitbox = player.getActiveMeleeHitbox();
         if (playerHitbox != null && player.isAlive()) {
             int attackId = player.getCurrentAttackId();
-            int dmg = player.getActiveMeleeDamage();
             double kbMag = player.getActiveMeleeKnockback();
             int engGain = player.getActiveMeleeEnergyGain();
+            boolean isSkillHit = player.isActiveMeleeSkill();
 
             for (Enemy enemy : currentMap.getEnemies()) {
                 if (!enemy.isAlive()) continue;
@@ -538,14 +544,21 @@ public class WorldManager implements WorldContext {
                 if (enemy instanceof FinalBossVex && ((FinalBossVex) enemy).isPhaseTransitioning()) continue;
 
                 if (playerHitbox.intersects(enemy.getBounds()) && enemy.tryMarkPlayerAttackHit(attackId)) {
+                    boolean[] critFlag = new boolean[1];
+                    int dmg = player.computeMeleeDamageForTarget(enemy, critFlag);
                     double kbX = player.isFacingRight() ? kbMag : -kbMag;
+
+                    enemy.setLastHitWasSkill(isSkillHit);
                     enemy.takeDamage(dmg, kbX);
                     if (engGain > 0) {
                         player.addEnergy(engGain);
                     }
-                    camera.triggerShake(player.isPhaseDashing() ? 4.5 : 3.2, 0.09);
-                    SoundManager.getInstance().play(Sfx.HIT_ENEMY, 0.85f);
-                    spawnFloatingText(enemy.getCenterX() - 10, enemy.getY() - 8, "-" + dmg, new Color(248, 250, 252), 0.70);
+
+                    camera.triggerShake(critFlag[0] ? 5.5 : (isSkillHit ? 4.5 : 3.0), critFlag[0] ? 0.12 : 0.09);
+                    SoundManager.getInstance().play(Sfx.HIT_ENEMY, critFlag[0] ? 1.0f : 0.85f);
+                    String dmgLabel = critFlag[0] ? ("CRIT -" + dmg) : ("-" + dmg);
+                    Color dmgColor = critFlag[0] ? new Color(244, 114, 182) : new Color(248, 250, 252);
+                    spawnFloatingText(enemy.getCenterX() - (critFlag[0] ? 26 : 10), enemy.getY() - 10, dmgLabel, dmgColor, critFlag[0] ? 0.90 : 0.70);
                 }
             }
         }
@@ -583,6 +596,7 @@ public class WorldManager implements WorldContext {
                     if (enemy instanceof FinalBossVex && ((FinalBossVex) enemy).isPhaseTransitioning()) continue;
 
                     if (pb.intersects(enemy.getBounds())) {
+                        enemy.setLastHitWasSkill(p.getType() == Projectile.Type.CHARGED_BEAM);
                         enemy.takeDamage(p.getDamage(), p.getKnockbackX());
                         p.markHit(enemy);
                         if (p.getEnergyGainOnHit() > 0) {
@@ -619,6 +633,10 @@ public class WorldManager implements WorldContext {
                 player.addSkillPoints(sp);
                 spawnFloatingText(enemy.getCenterX() - 22, enemy.getY() - 24, "+" + sp + " SP", new Color(250, 204, 21), 1.25);
 
+                if (enemy.wasLastHitBySkill() && player.onSkillKillReward()) {
+                    SoundManager.getInstance().play(Sfx.PICKUP_SP, 0.85f);
+                    spawnFloatingText(player.getCenterX() - 44, player.getY() - 24, "EXECUTE RESET! +20 ENG", new Color(244, 114, 182), 1.15);
+                }
                 if (enemy instanceof Boss) {
                     SoundManager.getInstance().play(Sfx.BOSS_DEFEAT);
                     handleBossDefeated((Boss) enemy);
@@ -665,15 +683,15 @@ public class WorldManager implements WorldContext {
             if (playerBounds.intersects(hazard.getBounds())) {
                 if (hazard instanceof LaserTrap) {
                     LaserTrap trap = (LaserTrap) hazard;
-                    if (!player.isInvincible() && trap.tryConsumeDamageTick()) {
-                        int hpBefore = player.getHp();
-                        player.takeDamage(trap.getHazardDamage(), trap.getKnockbackX(player));
-                        int actualDmg = hpBefore - player.getHp();
-                        camera.triggerShake(5.0, 0.14);
-                        spawnFloatingText(player.getCenterX() - 10, player.getY() - 10, "-" + actualDmg, new Color(248, 113, 113), 0.75);
+                    if (!player.isRespawnProtected() && trap.tryConsumeDamageTick()) {
+                        int actualDmg = player.takeHazardDamage(trap.getHazardDamage(), trap.getKnockbackX(player));
+                        if (actualDmg > 0) {
+                            camera.triggerShake(5.5, 0.15);
+                            spawnFloatingText(player.getCenterX() - 16, player.getY() - 12, "LASER -" + actualDmg, new Color(239, 68, 68), 0.80);
+                        }
                     }
-                } else if (!player.isInvincible()) {
-                    player.takeDamage(hazard.getHazardDamage(), hazard.getKnockbackX(player));
+                } else if (!player.isRespawnProtected()) {
+                    player.takeHazardDamage(hazard.getHazardDamage(), hazard.getKnockbackX(player));
                     camera.triggerShake(5.0, 0.14);
                 }
             }
@@ -752,32 +770,45 @@ public class WorldManager implements WorldContext {
         double floorY = findSafeFloorY(currentMap, rawDropX + 18.0, rawDropY + player.getHeight());
 
         int droppedSp = player.dropAllSkillPoints();
-        String msg;
+
+        lastDeathCause = fellInPit
+            ? "Unit terjatuh ke jurang langit Stratos-01 (" + currentMap.getSectorName() + ")"
+            : "Chassis android hancur dalam pertempuran (" + currentMap.getSectorName() + ")";
 
         if (droppedSp > 0) {
             boolean overwroteOld = (activeDroppedPoint != null);
             activeDroppedPoint = new DroppedPoint(deathMapId, rawDropX + 4.0, floorY - 34.0, droppedSp);
-            msg = overwroteOld
-                ? "CONNECTION TERMINATED — " + droppedSp + " SP jatuh di Sektor " + deathMapId + " (Data Core lama hangus!)"
-                : "CONNECTION TERMINATED — " + droppedSp + " SP terjatuh di Sektor " + deathMapId + " (Ambil sebelum mati lagi!)";
+            lastDeathSpStatus = overwroteOld
+                ? droppedSp + " SP terjatuh di Sektor " + deathMapId + "  (Data Core sebelumnya hangus!)"
+                : droppedSp + " SP terjatuh di Sektor " + deathMapId + "  (Ambil kembali sebelum gugur lagi)";
         } else if (activeDroppedPoint != null) {
             int lost = activeDroppedPoint.getAmount();
             activeDroppedPoint = null;
-            msg = "CONNECTION TERMINATED — Data Core lama (" + lost + " SP) hangus permanen!";
+            lastDeathSpStatus = "Data Core sebelumnya (" + lost + " SP) hangus permanen!";
         } else {
-            msg = "CONNECTION TERMINATED — Respawn di Uplink Node Sektor " + checkpointMapId;
+            lastDeathSpStatus = "Tidak ada Skill Points yang terjatuh.";
         }
 
+        nearestInteractable = null;
+        camera.triggerShake(8.0, 0.30);
+        SoundManager.getInstance().play(Sfx.PLAYER_DEATH);
+        deathScreenRequested = true;
+    }
+
+    /**
+     * Dipanggil saat pemain menekan tombol RESPAWN di layar SIGNAL LOST.
+     */
+    public void confirmRespawn() {
         projectiles.clear();
         floatingTexts.clear();
         nearestInteractable = null;
         resetAllStandardEnemiesAndUnfinishedBosses();
 
-        SoundManager.getInstance().play(Sfx.PLAYER_DEATH);
-        showNotification(msg);
         loadMap(checkpointMapId, checkpointSpawnX, checkpointSpawnY, false);
         player.respawnAt(checkpointSpawnX, checkpointSpawnY);
         camera.snapTo(player);
+        SoundManager.getInstance().play(Sfx.CHECKPOINT, 0.85f);
+        showNotification("REBOOT SELESAI — RESPAWN DI UPLINK NODE SEKTOR " + checkpointMapId);
     }
 
     public void loadMap(int mapId, double spawnX, double spawnY, boolean showBanner) {
@@ -1013,6 +1044,18 @@ public class WorldManager implements WorldContext {
         }
         return false;
     }
+
+    public boolean consumeDeathScreenRequest() {
+        if (deathScreenRequested) {
+            deathScreenRequested = false;
+            return true;
+        }
+        return false;
+    }
+
+    public String getLastDeathCause() { return lastDeathCause; }
+    public String getLastDeathSpStatus() { return lastDeathSpStatus; }
+    public int getCheckpointMapId() { return checkpointMapId; }
 
     public String getPendingDialogSpeaker() { return pendingDialogSpeaker; }
     public String getPendingDialogText() { return pendingDialogText; }

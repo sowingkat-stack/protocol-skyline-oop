@@ -75,7 +75,7 @@ public class Projectile extends Entity {
 
         return new Projectile(
             Type.BOLT, x, y, bw, bh, nx * speed, ny * speed,
-            true, damage, kb, energyGain, false, false, 1.35,
+            true, damage, kb, energyGain, false, false, 0.78,
             new Color(56, 189, 248), new Color(224, 242, 254)
         );
     }
