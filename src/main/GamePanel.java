@@ -8,8 +8,8 @@ import core.WorldManager;
 import core.XboxControllerReader.XboxInput;
 import entity.enemy.Boss;
 import entity.enemy.FinalBossVex;
-import entity.player.CyberVanguard;
 import entity.player.PlayableCharacter;
+import ui.MenuRenderer;
 import world.DroppedPoint;
 
 import javax.swing.JPanel;
@@ -47,16 +47,25 @@ public class GamePanel extends JPanel implements Runnable {
     private final InputHandler input;
     private final Camera camera;
     private final WorldManager worldManager;
-    private GameState currentState = GameState.PLAYING;
+    private final MenuRenderer menuRenderer;
+    private GameState currentState = GameState.MAIN_MENU;
 
     private int currentFps = 0;
+    private double uiAnimTimer = 0.0;
+
+    // State Main Menu, Character Select, & Prologue
+    private int mainMenuSelected = 0; // 0: Start, 1: Controls, 2: Exit
+    private int selectedUnitIndex = 0; // 0: Vanguard, 1: Arcanist, 2: Phantom
+    private int prologueSlideIndex = 0;
+    private double prologueCharProgress = 0.0;
 
     // Trailing Boss HP Bar animation
     private double bossTrailRatio = 1.0;
     private Boss lastTrackedBoss = null;
 
-    // State Menu Custom Control Mapping (Pause)
+    // State Pause & Custom Control Mapping
     private boolean controlsMenuOpen = false;
+    private boolean controlsOpenedFromMainMenu = false;
     private int selectedRow = 0;
     private int selectedCol = 0;
     private boolean waitingForRebind = false;
@@ -74,9 +83,7 @@ public class GamePanel extends JPanel implements Runnable {
         this.input = new InputHandler();
         this.camera = new Camera(SCREEN_WIDTH, SCREEN_HEIGHT);
         this.worldManager = new WorldManager(camera);
-
-        PlayableCharacter player = new CyberVanguard(110, 524);
-        this.worldManager.setPlayer(player);
+        this.menuRenderer = new MenuRenderer();
 
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(BG_DARK);
@@ -88,16 +95,7 @@ public class GamePanel extends JPanel implements Runnable {
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
-                if (currentState == GameState.PAUSED && controlsMenuOpen && !waitingForRebind) {
-                    handleControlsMouseClick(e.getX(), e.getY());
-                } else if (currentState == GameState.SHOP) {
-                    handleShopMouseClick(e.getX(), e.getY());
-                } else if (currentState == GameState.DIALOG) {
-                    currentState = GameState.PLAYING;
-                    input.resetAllKeys();
-                } else if (currentState == GameState.VICTORY) {
-                    handleVictoryMouseClick(e.getX(), e.getY());
-                }
+                handleMouseClick(e.getX(), e.getY());
             }
         });
 
@@ -162,109 +160,200 @@ public class GamePanel extends JPanel implements Runnable {
 
     private void update(double dt) {
         input.update();
+        uiAnimTimer += dt;
 
-        if (currentState == GameState.PAUSED) {
-            updatePausedAndControlsMenu();
-            return;
-        }
-        if (currentState == GameState.DIALOG) {
-            updateDialogState();
-            return;
-        }
-        if (currentState == GameState.SHOP) {
-            updateShopState();
-            return;
-        }
-        if (currentState == GameState.VICTORY) {
-            updateVictoryState();
-            return;
-        }
-
-        if (currentState == GameState.PLAYING) {
-            if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
-                currentState = GameState.PAUSED;
-                controlsMenuOpen = true;
-                waitingForRebind = false;
-                input.resetAllKeys();
+        switch (currentState) {
+            case MAIN_MENU:
+                updateMainMenuState();
                 return;
-            }
-            if (input.isActionJustPressed(GameAction.PAUSE)) {
-                currentState = GameState.PAUSED;
-                controlsMenuOpen = false;
-                waitingForRebind = false;
-                input.resetAllKeys();
+            case CHAR_SELECT:
+                updateCharSelectState();
                 return;
-            }
+            case PROLOGUE:
+                updatePrologueState(dt);
+                return;
+            case PAUSED:
+                updatePausedAndControlsMenu();
+                return;
+            case DIALOG:
+                updateDialogState();
+                return;
+            case SHOP:
+                updateShopState();
+                return;
+            case VICTORY:
+                updateVictoryState();
+                return;
+            case PLAYING:
+                updatePlayingState(dt);
+                return;
+        }
+    }
 
-            // Tombol uji sementara sebelum layar Character Select (Step 10)
-            if (input.isKeyJustPressed(KeyEvent.VK_1)) {
-                worldManager.switchPlayerUnitInPlace(1);
-            } else if (input.isKeyJustPressed(KeyEvent.VK_2)) {
-                worldManager.switchPlayerUnitInPlace(2);
-            } else if (input.isKeyJustPressed(KeyEvent.VK_3)) {
-                worldManager.switchPlayerUnitInPlace(3);
-            }
+    // =========================================================================
+    // STATE UPDATES: MAIN_MENU -> CHAR_SELECT -> PROLOGUE -> PLAYING
+    // =========================================================================
 
-            worldManager.update(dt, input);
+    private void updateMainMenuState() {
+        if (controlsMenuOpen) {
+            updateControlsMenuLogic();
+            return;
+        }
 
-            Boss boss = worldManager.getActiveBoss();
-            if (boss != lastTrackedBoss) {
-                lastTrackedBoss = boss;
-                bossTrailRatio = (boss != null) ? ((double) boss.getHp() / boss.getMaxHp()) : 1.0;
-            } else if (boss != null) {
-                double hpRatio = Math.max(0.0, (double) boss.getHp() / boss.getMaxHp());
-                if (bossTrailRatio > hpRatio) {
-                    bossTrailRatio = Math.max(hpRatio, bossTrailRatio - dt * 0.45);
-                } else {
-                    bossTrailRatio = hpRatio;
-                }
-            }
+        if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.LS_UP)) {
+            mainMenuSelected = (mainMenuSelected + 2) % 3;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
+            mainMenuSelected = (mainMenuSelected + 1) % 3;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
+                || input.getXbox().isJustPressed(XboxInput.A)) {
+            executeMainMenuOption(mainMenuSelected);
+        }
+    }
 
-            if (worldManager.consumeVictoryRequest()) {
-                currentState = GameState.VICTORY;
-                input.resetAllKeys();
-            } else if (worldManager.consumeDialogRequest()) {
-                activeDialogSpeaker = worldManager.getPendingDialogSpeaker();
-                activeDialogText = worldManager.getPendingDialogText();
-                currentState = GameState.DIALOG;
-                input.resetAllKeys();
-            } else if (worldManager.consumeShopRequest()) {
-                shopSelectedIndex = 0;
-                shopFeedback = "Pilih modul peningkatan lalu tekan [ENTER / A / Klik].";
-                shopFeedbackColor = CYAN_ACCENT;
-                currentState = GameState.SHOP;
-                input.resetAllKeys();
+    private void executeMainMenuOption(int option) {
+        if (option == 0) {
+            currentState = GameState.CHAR_SELECT;
+            input.resetAllKeys();
+        } else if (option == 1) {
+            controlsMenuOpen = true;
+            controlsOpenedFromMainMenu = true;
+            waitingForRebind = false;
+            input.resetAllKeys();
+        } else {
+            input.getXbox().shutdown();
+            System.exit(0);
+        }
+    }
+
+    private void updateCharSelectState() {
+        if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.B)) {
+            currentState = GameState.MAIN_MENU;
+            input.resetAllKeys();
+            return;
+        }
+
+        if (input.isKeyJustPressed(KeyEvent.VK_A) || input.isKeyJustPressed(KeyEvent.VK_LEFT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_LEFT) || input.getXbox().isJustPressed(XboxInput.LS_LEFT)) {
+            selectedUnitIndex = (selectedUnitIndex + 2) % 3;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_D) || input.isKeyJustPressed(KeyEvent.VK_RIGHT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_RIGHT) || input.getXbox().isJustPressed(XboxInput.LS_RIGHT)) {
+            selectedUnitIndex = (selectedUnitIndex + 1) % 3;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
+                || input.getXbox().isJustPressed(XboxInput.A)) {
+            beginPrologue();
+        }
+    }
+
+    private void beginPrologue() {
+        prologueSlideIndex = 0;
+        prologueCharProgress = 0.0;
+        currentState = GameState.PROLOGUE;
+        input.resetAllKeys();
+    }
+
+    private void updatePrologueState(double dt) {
+        String fullBody = MenuRenderer.PROLOGUE_SLIDES[prologueSlideIndex][1];
+        if (prologueCharProgress < fullBody.length()) {
+            prologueCharProgress = Math.min(fullBody.length(), prologueCharProgress + dt * 62.0);
+        }
+
+        if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.B)) {
+            launchOperationFromPrologue();
+            return;
+        }
+
+        if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
+                || input.isActionJustPressed(GameAction.INTERACT) || input.getXbox().isJustPressed(XboxInput.A)) {
+            advancePrologueSlide();
+        }
+    }
+
+    private void advancePrologueSlide() {
+        String fullBody = MenuRenderer.PROLOGUE_SLIDES[prologueSlideIndex][1];
+        if ((int) prologueCharProgress < fullBody.length()) {
+            prologueCharProgress = fullBody.length();
+            return;
+        }
+        if (prologueSlideIndex < MenuRenderer.PROLOGUE_SLIDES.length - 1) {
+            prologueSlideIndex++;
+            prologueCharProgress = 0.0;
+        } else {
+            launchOperationFromPrologue();
+        }
+    }
+
+    private void launchOperationFromPrologue() {
+        worldManager.startNewOperation(selectedUnitIndex);
+        lastTrackedBoss = null;
+        bossTrailRatio = 1.0;
+        currentState = GameState.PLAYING;
+        input.resetAllKeys();
+    }
+
+    private void updatePlayingState(double dt) {
+        if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
+            currentState = GameState.PAUSED;
+            controlsMenuOpen = true;
+            controlsOpenedFromMainMenu = false;
+            waitingForRebind = false;
+            input.resetAllKeys();
+            return;
+        }
+        if (input.isActionJustPressed(GameAction.PAUSE)) {
+            currentState = GameState.PAUSED;
+            controlsMenuOpen = false;
+            controlsOpenedFromMainMenu = false;
+            waitingForRebind = false;
+            input.resetAllKeys();
+            return;
+        }
+
+        worldManager.update(dt, input);
+
+        Boss boss = worldManager.getActiveBoss();
+        if (boss != lastTrackedBoss) {
+            lastTrackedBoss = boss;
+            bossTrailRatio = (boss != null) ? ((double) boss.getHp() / boss.getMaxHp()) : 1.0;
+        } else if (boss != null) {
+            double hpRatio = Math.max(0.0, (double) boss.getHp() / boss.getMaxHp());
+            if (bossTrailRatio > hpRatio) {
+                bossTrailRatio = Math.max(hpRatio, bossTrailRatio - dt * 0.45);
+            } else {
+                bossTrailRatio = hpRatio;
             }
+        }
+
+        if (worldManager.consumeVictoryRequest()) {
+            currentState = GameState.VICTORY;
+            input.resetAllKeys();
+        } else if (worldManager.consumeDialogRequest()) {
+            activeDialogSpeaker = worldManager.getPendingDialogSpeaker();
+            activeDialogText = worldManager.getPendingDialogText();
+            currentState = GameState.DIALOG;
+            input.resetAllKeys();
+        } else if (worldManager.consumeShopRequest()) {
+            shopSelectedIndex = 0;
+            shopFeedback = "Pilih modul peningkatan lalu tekan [ENTER / A / Klik].";
+            shopFeedbackColor = CYAN_ACCENT;
+            currentState = GameState.SHOP;
+            input.resetAllKeys();
         }
     }
 
     private void updateVictoryState() {
-        if (input.isKeyJustPressed(KeyEvent.VK_ENTER)
-                || input.isKeyJustPressed(KeyEvent.VK_ESCAPE)
+        if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_ESCAPE)
                 || input.getXbox().isJustPressed(XboxInput.A)) {
             currentState = GameState.PLAYING;
             input.resetAllKeys();
-        } else if (input.isKeyJustPressed(KeyEvent.VK_R)
-                || input.getXbox().isJustPressed(XboxInput.X)) {
+        } else if (input.isKeyJustPressed(KeyEvent.VK_M) || input.getXbox().isJustPressed(XboxInput.B)) {
+            currentState = GameState.MAIN_MENU;
+            input.resetAllKeys();
+        } else if (input.isKeyJustPressed(KeyEvent.VK_R) || input.getXbox().isJustPressed(XboxInput.X)) {
             worldManager.restartOperation();
             currentState = GameState.PLAYING;
             input.resetAllKeys();
-        }
-    }
-
-    private void handleVictoryMouseClick(int mx, int my) {
-        int px = 260;
-        int py = 110;
-        int btnY = py + 412;
-        if (my >= btnY && my <= btnY + 42) {
-            if (mx >= px + 60 && mx <= px + 360) {
-                currentState = GameState.PLAYING;
-                input.resetAllKeys();
-            } else if (mx >= px + 400 && mx <= px + 700) {
-                worldManager.restartOperation();
-                currentState = GameState.PLAYING;
-                input.resetAllKeys();
-            }
         }
     }
 
@@ -354,29 +443,28 @@ public class GamePanel extends JPanel implements Runnable {
         }
     }
 
-    private void handleShopMouseClick(int mx, int my) {
-        int px = 270;
-        int py = 130;
-        int rowStartY = py + 115;
-        int rowH = 74;
-
-        for (int i = 0; i < 3; i++) {
-            int ry = rowStartY + i * rowH;
-            if (mx >= px + 30 && mx <= px + 710 && my >= ry && my <= ry + 62) {
-                shopSelectedIndex = i;
-                executeShopSelection(i);
-                return;
-            }
+    private void updatePausedAndControlsMenu() {
+        if (controlsMenuOpen) {
+            updateControlsMenuLogic();
+            return;
         }
 
-        int closeY = rowStartY + 3 * rowH + 10;
-        if (mx >= px + 260 && mx <= px + 480 && my >= closeY && my <= closeY + 40) {
+        if (input.isActionJustPressed(GameAction.PAUSE) || input.isKeyJustPressed(KeyEvent.VK_ENTER)
+                || input.getXbox().isJustPressed(XboxInput.A)) {
             currentState = GameState.PLAYING;
+            input.resetAllKeys();
+        } else if (input.isKeyJustPressed(KeyEvent.VK_C) || input.isKeyJustPressed(KeyEvent.VK_F1)
+                || input.getXbox().isJustPressed(XboxInput.Y)) {
+            controlsMenuOpen = true;
+            controlsOpenedFromMainMenu = false;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_M) || input.getXbox().isJustPressed(XboxInput.BACK)) {
+            currentState = GameState.MAIN_MENU;
+            controlsMenuOpen = false;
             input.resetAllKeys();
         }
     }
 
-    private void updatePausedAndControlsMenu() {
+    private void updateControlsMenuLogic() {
         GameAction[] actions = GameAction.values();
 
         if (waitingForRebind) {
@@ -404,21 +492,10 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        if (!controlsMenuOpen) {
-            if (input.isActionJustPressed(GameAction.PAUSE) || input.isKeyJustPressed(KeyEvent.VK_ENTER)
-                    || input.getXbox().isJustPressed(XboxInput.A)) {
-                currentState = GameState.PLAYING;
-                input.resetAllKeys();
-            } else if (input.isKeyJustPressed(KeyEvent.VK_C) || input.isKeyJustPressed(KeyEvent.VK_F1)
-                    || input.getXbox().isJustPressed(XboxInput.Y)) {
-                controlsMenuOpen = true;
-            }
-            return;
-        }
-
         if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.B)
                 || input.getXbox().isJustPressed(XboxInput.START)) {
             controlsMenuOpen = false;
+            input.resetAllKeys();
             return;
         }
 
@@ -448,6 +525,130 @@ public class GamePanel extends JPanel implements Runnable {
             input.armKeyboardOrMouseCapture();
         } else {
             input.cancelCapture();
+        }
+    }
+
+    // =========================================================================
+    // MOUSE NAVIGATION UNTUK SELURUH MENU & OVERLAY
+    // =========================================================================
+
+    private void handleMouseClick(int mx, int my) {
+        if ((currentState == GameState.MAIN_MENU || currentState == GameState.PAUSED)
+                && controlsMenuOpen && !waitingForRebind) {
+            handleControlsMouseClick(mx, my);
+            return;
+        }
+
+        switch (currentState) {
+            case MAIN_MENU:
+                for (int i = 0; i < 3; i++) {
+                    int by = 385 + i * 68;
+                    if (mx >= 460 && mx <= 820 && my >= by && my <= by + 52) {
+                        mainMenuSelected = i;
+                        executeMainMenuOption(i);
+                        return;
+                    }
+                }
+                break;
+
+            case CHAR_SELECT:
+                for (int i = 0; i < 3; i++) {
+                    int cx = 94 + i * 376;
+                    if (mx >= cx && mx <= cx + 340 && my >= 148 && my <= 568) {
+                        if (selectedUnitIndex == i) {
+                            beginPrologue();
+                        } else {
+                            selectedUnitIndex = i;
+                        }
+                        return;
+                    }
+                }
+                if (mx >= 460 && mx <= 820 && my >= 602 && my <= 650) {
+                    beginPrologue();
+                } else if (mx >= 94 && mx <= 264 && my >= 602 && my <= 650) {
+                    currentState = GameState.MAIN_MENU;
+                    input.resetAllKeys();
+                }
+                break;
+
+            case PROLOGUE:
+                if (mx >= 960 && mx <= 1140 && my >= 610 && my <= 652) {
+                    launchOperationFromPrologue();
+                } else {
+                    advancePrologueSlide();
+                }
+                break;
+
+            case PAUSED:
+                if (mx >= 435 && mx <= 845) {
+                    if (my >= 285 && my <= 329) {
+                        currentState = GameState.PLAYING;
+                        input.resetAllKeys();
+                    } else if (my >= 343 && my <= 387) {
+                        controlsMenuOpen = true;
+                        controlsOpenedFromMainMenu = false;
+                    } else if (my >= 401 && my <= 445) {
+                        currentState = GameState.MAIN_MENU;
+                        controlsMenuOpen = false;
+                        input.resetAllKeys();
+                    }
+                }
+                break;
+
+            case SHOP:
+                handleShopMouseClick(mx, my);
+                break;
+
+            case DIALOG:
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+                break;
+
+            case VICTORY:
+                handleVictoryMouseClick(mx, my);
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    private void handleVictoryMouseClick(int mx, int my) {
+        int btnY = 542;
+        if (my >= btnY && my <= btnY + 42) {
+            if (mx >= 280 && mx <= 505) {
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+            } else if (mx >= 528 && mx <= 753) {
+                currentState = GameState.MAIN_MENU;
+                input.resetAllKeys();
+            } else if (mx >= 776 && mx <= 1000) {
+                worldManager.restartOperation();
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+            }
+        }
+    }
+
+    private void handleShopMouseClick(int mx, int my) {
+        int px = 270;
+        int py = 130;
+        int rowStartY = py + 115;
+        int rowH = 74;
+
+        for (int i = 0; i < 3; i++) {
+            int ry = rowStartY + i * rowH;
+            if (mx >= px + 30 && mx <= px + 710 && my >= ry && my <= ry + 62) {
+                shopSelectedIndex = i;
+                executeShopSelection(i);
+                return;
+            }
+        }
+
+        int closeY = rowStartY + 3 * rowH + 10;
+        if (mx >= px + 260 && mx <= px + 480 && my >= closeY && my <= closeY + 40) {
+            currentState = GameState.PLAYING;
+            input.resetAllKeys();
         }
     }
 
@@ -486,6 +687,10 @@ public class GamePanel extends JPanel implements Runnable {
         }
     }
 
+    // =========================================================================
+    // RENDERING PIPELINE
+    // =========================================================================
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -500,6 +705,30 @@ public class GamePanel extends JPanel implements Runnable {
             RenderingHints.VALUE_ANTIALIAS_OFF
         );
 
+        if (currentState == GameState.MAIN_MENU) {
+            menuRenderer.renderMainMenu(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer,
+                mainMenuSelected, input.getXbox().isConnected());
+            if (controlsMenuOpen) {
+                drawControlsOverlay(g2);
+            }
+            g2.dispose();
+            return;
+        }
+
+        if (currentState == GameState.CHAR_SELECT) {
+            menuRenderer.renderCharSelect(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer, selectedUnitIndex);
+            g2.dispose();
+            return;
+        }
+
+        if (currentState == GameState.PROLOGUE) {
+            menuRenderer.renderPrologue(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer,
+                prologueSlideIndex, (int) prologueCharProgress, selectedUnitIndex);
+            g2.dispose();
+            return;
+        }
+
+        // Gameplay & In-Game Overlays
         ControlConfig cfg = input.getConfig();
         String interactKey = input.getXbox().isConnected()
             ? cfg.getXboxLabel(GameAction.INTERACT)
@@ -581,13 +810,13 @@ public class GamePanel extends JPanel implements Runnable {
 
     private void drawVictoryOverlay(Graphics2D g2) {
         PlayableCharacter player = worldManager.getPlayer();
-        g2.setColor(new Color(4, 10, 22, 215));
+        g2.setColor(new Color(4, 10, 22, 218));
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-        int px = 260;
-        int py = 110;
-        int pw = 760;
-        int ph = 490;
+        int px = 240;
+        int py = 96;
+        int pw = 800;
+        int ph = 524;
 
         g2.setColor(new Color(12, 22, 40, 248));
         g2.fillRect(px, py, pw, ph);
@@ -597,11 +826,11 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 34));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("OPERATION ACCOMPLISHED", px + 170, py + 62);
+        g2.drawString("OPERATION ACCOMPLISHED", px + 190, py + 62);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 16));
         g2.setColor(AMBER_ACCENT);
-        g2.drawString("PROTOCOL: SKYLINE  —  INTI ENERGI STRATOS-01 BERHASIL DIAMANKAN", px + 78, py + 94);
+        g2.drawString("PROTOCOL: SKYLINE  —  INTI ENERGI STRATOS-01 BERHASIL DIAMANKAN", px + 98, py + 94);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 14));
         g2.setColor(TEXT_LIGHT);
@@ -609,24 +838,23 @@ public class GamePanel extends JPanel implements Runnable {
         g2.drawString("Jaringan pertahanan sindikat Red Eclipse diputus dan kota melayang Stratos-01", px + 60, py + 162);
         g2.drawString("kini kembali stabil di bawah kendali Markas Pusat.", px + 60, py + 184);
 
-        // Ringkasan Misi
         g2.setColor(new Color(18, 30, 52));
-        g2.fillRect(px + 60, py + 214, pw - 120, 168);
+        g2.fillRect(px + 60, py + 214, pw - 120, 178);
         g2.setColor(new Color(51, 65, 85));
-        g2.drawRect(px + 60, py + 214, pw - 120, 168);
+        g2.drawRect(px + 60, py + 214, pw - 120, 178);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 15));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("LAPORAN UNIT OPERASIONAL", px + 84, py + 242);
+        g2.drawString("LAPORAN UNIT OPERASIONAL", px + 84, py + 244);
 
         if (player != null) {
             g2.setFont(new Font("Consolas", Font.PLAIN, 14));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString("Unit Android     : " + player.getUnitName() + " [" + player.getRoleName() + "]", px + 84, py + 274);
+            g2.drawString("Unit Android     : " + player.getUnitName() + " [" + player.getRoleName() + "]", px + 84, py + 278);
             g2.drawString("Statistik Akhir  : Max HP " + player.getMaxHp() + " (Lv" + player.getHpUpgradeLv()
                 + ")  |  ATK " + player.getAttackDamage() + " (Lv" + player.getAtkUpgradeLv()
-                + ")  |  Kit Cap " + player.getMaxRepairKits(), px + 84, py + 300);
-            g2.drawString("Sisa Skill Point : " + player.getSkillPoints() + " SP", px + 84, py + 326);
+                + ")  |  Kit Cap " + player.getMaxRepairKits(), px + 84, py + 306);
+            g2.drawString("Sisa Skill Point : " + player.getSkillPoints() + " SP", px + 84, py + 334);
         }
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
@@ -635,23 +863,24 @@ public class GamePanel extends JPanel implements Runnable {
             + (worldManager.isWardenDefeated() ? "[WARDEN-02] " : "")
             + (worldManager.isValkyrieDefeated() ? "[VALKYRIE-07] " : "")
             + "[KOMANDAN VEX]";
-        g2.drawString(bosses, px + 84, py + 358);
+        g2.drawString(bosses, px + 84, py + 368);
 
-        // 2 Tombol Aksi
-        int btnY = py + 412;
-        g2.setColor(new Color(15, 118, 110));
-        g2.fillRect(px + 60, btnY, 300, 42);
-        g2.setColor(CYAN_ACCENT);
-        g2.drawRect(px + 60, btnY, 300, 42);
-        g2.setFont(new Font("Consolas", Font.BOLD, 14));
+        // 3 Tombol Aksi
+        int btnY = 542;
+        drawActionButton(g2, 280, btnY, 225, 42, "[ENTER / A] Jelajah Bebas", new Color(15, 118, 110), CYAN_ACCENT);
+        drawActionButton(g2, 528, btnY, 225, 42, "[M / B] Main Menu", new Color(30, 41, 59), TEXT_MUTED);
+        drawActionButton(g2, 776, btnY, 224, 42, "[R / X] Mulai Ulang", new Color(30, 41, 59), AMBER_ACCENT);
+    }
+
+    private void drawActionButton(Graphics2D g2, int x, int y, int w, int h, String label, Color bg, Color border) {
+        g2.setColor(bg);
+        g2.fillRect(x, y, w, h);
+        g2.setColor(border);
+        g2.drawRect(x, y, w - 1, h - 1);
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(TEXT_LIGHT);
-        g2.drawString("[ENTER / A] Jelajah Bebas", px + 108, btnY + 26);
-
-        g2.setColor(new Color(30, 41, 59));
-        g2.fillRect(px + 400, btnY, 300, 42);
-        g2.setColor(AMBER_ACCENT);
-        g2.drawRect(px + 400, btnY, 300, 42);
-        g2.drawString("[R / X] Mulai Ulang Operasi", px + 440, btnY + 26);
+        int tw = label.length() * 8;
+        g2.drawString(label, x + Math.max(8, (w - tw) / 2), y + 26);
     }
 
     private void drawHud(Graphics2D g2) {
@@ -662,6 +891,7 @@ public class GamePanel extends JPanel implements Runnable {
         ControlConfig cfg = input.getConfig();
         boolean xboxConnected = input.getXbox().isConnected();
 
+        // HUD Kiri Atas
         g2.setColor(new Color(11, 18, 33, 215));
         g2.fillRect(18, 18, 360, 138);
         g2.setColor(CYAN_ACCENT);
@@ -687,8 +917,9 @@ public class GamePanel extends JPanel implements Runnable {
         String skillKey = xboxConnected ? cfg.getXboxLabel(GameAction.SKILL) : cfg.getShortKeyboardLabel(GameAction.SKILL);
         g2.drawString("SKILL [" + skillKey + "]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
 
+        // HUD Kanan Atas (Sektor, SP, Objektif Misi, & Kontrol Singkat)
         DroppedPoint dp = worldManager.getActiveDroppedPoint();
-        int rightBoxH = (dp != null) ? 114 : 98;
+        int rightBoxH = (dp != null) ? 116 : 98;
         g2.setColor(new Color(11, 18, 33, 215));
         g2.fillRect(770, 18, 492, rightBoxH);
         g2.setColor(new Color(71, 85, 105));
@@ -700,32 +931,33 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 11));
         g2.setColor(xboxConnected ? GREEN_XBOX : TEXT_MUTED);
-        g2.drawString(xboxConnected ? "[XBOX PAD: CONNECTED]" : "[XBOX PAD: DISCONNECTED]", 1092, 40);
+        g2.drawString(xboxConnected ? "[XBOX PAD: ON]" : "[F1: CONTROLS]", 1146, 40);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(AMBER_ACCENT);
         g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP   (HP Lv" + player.getHpUpgradeLv()
             + " | ATK Lv" + player.getAtkUpgradeLv() + ")", 786, 60);
 
-        g2.setFont(new Font("Consolas", Font.PLAIN, 11));
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
         g2.setColor(TEXT_LIGHT);
-        if (xboxConnected) {
-            g2.drawString(String.format("XBOX: [%s] Atk | [%s] Skill | [%s] Dodge | [%s] Interact",
-                cfg.getXboxLabel(GameAction.ATTACK), cfg.getXboxLabel(GameAction.SKILL),
-                cfg.getXboxLabel(GameAction.DODGE), cfg.getXboxLabel(GameAction.INTERACT)), 786, 80);
-        } else {
-            g2.drawString(String.format("CTRL: [%s] Atk | [%s] Skill | [%s] Interact | [F1] Remap",
-                cfg.getShortKeyboardLabel(GameAction.ATTACK), cfg.getShortKeyboardLabel(GameAction.SKILL),
-                cfg.getShortKeyboardLabel(GameAction.INTERACT)), 786, 80);
-        }
+        g2.drawString("OBJEKTIF: " + worldManager.getCurrentObjectiveText(), 786, 80);
 
+        g2.setFont(new Font("Consolas", Font.PLAIN, 11));
         g2.setColor(TEXT_MUTED);
-        g2.drawString("TEST UNIT: [1] Vanguard  [2] Arcanist  [3] Phantom  |  [W+ATK/SKILL] Anti-Air", 786, 98);
+        if (xboxConnected) {
+            g2.drawString(String.format("PAD: [%s] Atk | [%s] Skill | [%s] Dodge | [%s] Interact | [START] Pause",
+                cfg.getXboxLabel(GameAction.ATTACK), cfg.getXboxLabel(GameAction.SKILL),
+                cfg.getXboxLabel(GameAction.DODGE), cfg.getXboxLabel(GameAction.INTERACT)), 786, 98);
+        } else {
+            g2.drawString(String.format("CTRL: [%s] Atk | [%s] Skill | [%s] Dodge | [W+ATK] Anti-Air | [ESC] Pause",
+                cfg.getShortKeyboardLabel(GameAction.ATTACK), cfg.getShortKeyboardLabel(GameAction.SKILL),
+                cfg.getShortKeyboardLabel(GameAction.DODGE)), 786, 98);
+        }
 
         if (dp != null) {
             g2.setFont(new Font("Consolas", Font.BOLD, 12));
             g2.setColor(new Color(251, 146, 60));
-            g2.drawString("DATA CORE JATUH: " + dp.getAmount() + " SP di Sektor " + dp.getMapId() + " (Ambil!)", 786, 120);
+            g2.drawString("DATA CORE JATUH: " + dp.getAmount() + " SP di Sektor " + dp.getMapId() + " (Ambil!)", 786, 122);
         }
 
         if (worldManager.hasActiveNotification()) {
@@ -733,12 +965,12 @@ public class GamePanel extends JPanel implements Runnable {
             int boxW = Math.max(460, msg.length() * 9 + 40);
             int boxX = (SCREEN_WIDTH - boxW) / 2;
             g2.setColor(new Color(11, 18, 33, 232));
-            g2.fillRect(boxX, 134, boxW, 34);
+            g2.fillRect(boxX, 136, boxW, 34);
             g2.setColor(CYAN_ACCENT);
-            g2.drawRect(boxX, 134, boxW, 34);
+            g2.drawRect(boxX, 136, boxW, 34);
             g2.setFont(new Font("Consolas", Font.BOLD, 13));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString(msg, boxX + 20, 156);
+            g2.drawString(msg, boxX + 20, 158);
         }
     }
 
@@ -881,15 +1113,15 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void drawPauseOverlay(Graphics2D g2) {
-        g2.setColor(new Color(0, 0, 0, 175));
+        g2.setColor(new Color(0, 0, 0, 180));
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
         int bx = 390;
-        int by = 220;
+        int by = 190;
         int bw = 500;
-        int bh = 250;
+        int bh = 320;
 
-        g2.setColor(new Color(15, 23, 42, 242));
+        g2.setColor(new Color(15, 23, 42, 245));
         g2.fillRect(bx, by, bw, bh);
         g2.setColor(CYAN_ACCENT);
         g2.drawRect(bx, by, bw, bh);
@@ -898,22 +1130,19 @@ public class GamePanel extends JPanel implements Runnable {
         g2.setColor(RED_ACCENT);
         g2.drawString("OPERATION PAUSED", bx + 115, by + 56);
 
-        g2.setFont(new Font("Consolas", Font.BOLD, 16));
-        g2.setColor(TEXT_LIGHT);
-        g2.drawString("[ESC / ENTER / A]   Resume Operation", bx + 80, by + 120);
-
-        g2.setColor(CYAN_ACCENT);
-        g2.drawString("[C / F1 / Y]        Custom Control Mapping", bx + 80, by + 160);
+        drawActionButton(g2, 435, 285, 410, 44, "[ESC / ENTER / A]  Resume Operation", new Color(15, 118, 110), CYAN_ACCENT);
+        drawActionButton(g2, 435, 343, 410, 44, "[C / F1 / Y]  Custom Control Mapping", new Color(30, 41, 59), AMBER_ACCENT);
+        drawActionButton(g2, 435, 401, 410, 44, "[M / BACK]  Kembali ke Main Menu", new Color(45, 24, 34), RED_ACCENT);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 13));
         g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);
         g2.drawString(input.getXbox().isConnected()
             ? "Xbox Controller Terdeteksi & Aktif (XInput)"
-            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 80, by + 212);
+            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 65, by + 292);
     }
 
     private void drawControlsOverlay(Graphics2D g2) {
-        g2.setColor(new Color(0, 0, 0, 195));
+        g2.setColor(new Color(0, 0, 0, 198));
         g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
         int px = 220;
@@ -996,11 +1225,12 @@ public class GamePanel extends JPanel implements Runnable {
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.drawString("[BACKSPACE / X] Reset Default", px + 44, btnY + 22);
 
+        String backText = controlsOpenedFromMainMenu ? "[ESC / B] Menu" : "[ESC / B] Back";
         g2.setColor(new Color(30, 41, 59));
         g2.fillRect(px + 610, btnY, 200, 36);
         g2.setColor(CYAN_ACCENT);
         g2.drawRect(px + 610, btnY, 200, 36);
-        g2.drawString("[ESC / B] Back", px + 654, btnY + 22);
+        g2.drawString(backText, px + 650, btnY + 22);
     }
 
     private void drawBar(Graphics2D g2, int x, int y, int w, int h, double ratio, Color fill, String label) {

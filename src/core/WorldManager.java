@@ -126,11 +126,7 @@ public class WorldManager implements WorldContext {
     /**
      * Mereset seluruh operasi ke Sektor 1 (untuk tombol Restart pada layar Victory).
      */
-    public void restartOperation() {
-        int currentUnitType = 1;
-        if (player instanceof TechnoArcanist) currentUnitType = 2;
-        else if (player instanceof NeonPhantom) currentUnitType = 3;
-
+    public void startNewOperation(int unitIndex) {
         map1GateUnlocked = false;
         map3ShortcutUnlocked = false;
         wardenDefeated = false;
@@ -140,6 +136,9 @@ public class WorldManager implements WorldContext {
         activeBoss = null;
         activeDroppedPoint = null;
         nearestInteractable = null;
+        dialogRequested = false;
+        shopRequested = false;
+        victoryRequested = false;
         projectiles.clear();
         floatingTexts.clear();
 
@@ -148,13 +147,37 @@ public class WorldManager implements WorldContext {
         syncActiveCheckpointVisuals();
 
         PlayableCharacter freshUnit;
-        switch (currentUnitType) {
-            case 2: freshUnit = new TechnoArcanist(checkpointSpawnX, checkpointSpawnY); break;
-            case 3: freshUnit = new NeonPhantom(checkpointSpawnX, checkpointSpawnY); break;
+        switch (unitIndex) {
+            case 1: freshUnit = new TechnoArcanist(checkpointSpawnX, checkpointSpawnY); break;
+            case 2: freshUnit = new NeonPhantom(checkpointSpawnX, checkpointSpawnY); break;
             default: freshUnit = new CyberVanguard(checkpointSpawnX, checkpointSpawnY); break;
         }
         setPlayer(freshUnit);
+        showNotification("UNIT " + freshUnit.getUnitName().toUpperCase() + " DITERJUNKAN — TEMUI KOMANDAN VANCE");
+    }
+
+    public void restartOperation() {
+        int currentUnitIndex = 0;
+        if (player instanceof TechnoArcanist) currentUnitIndex = 1;
+        else if (player instanceof NeonPhantom) currentUnitIndex = 2;
+        startNewOperation(currentUnitIndex);
         showNotification("OPERASI PROTOCOL: SKYLINE DIMULAI ULANG");
+    }
+
+    public String getCurrentObjectiveText() {
+        if (!map1GateUnlocked) {
+            return "Lapor ke Komandan Vance di Zona Aman";
+        }
+        if (!wardenDefeated) {
+            return "Tembus Sektor 2 & Kalahkan WARDEN-02";
+        }
+        if (!valkyrieDefeated) {
+            return "Tembus Sektor 3 & Kalahkan VALKYRIE-07";
+        }
+        if (!finalBossDefeated) {
+            return "Kalahkan Komandan Vex di Sektor 4";
+        }
+        return "Aktifkan Control Console di Sektor 4";
     }
 
     /**
