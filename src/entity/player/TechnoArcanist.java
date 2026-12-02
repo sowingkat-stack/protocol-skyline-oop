@@ -1,5 +1,7 @@
 package entity.player;
 
+import core.SoundManager;
+import core.SoundManager.Sfx;
 import entity.combat.Projectile;
 
 import java.awt.Color;
@@ -39,7 +41,6 @@ public class TechnoArcanist extends PlayableCharacter {
         double spawnY;
 
         if (aimUp) {
-            // W + A/D -> tembak 45 derajat diagonal atas; W saja -> tembak 90 derajat lurus ke atas
             if (moveInputLeft && !moveInputRight) {
                 dirX = -0.707;
                 dirY = -0.707;
@@ -64,6 +65,7 @@ public class TechnoArcanist extends PlayableCharacter {
         }
 
         spawnProjectile(Projectile.createArcanistBolt(spawnX, spawnY, dirX, dirY, getAttackDamage(), ENERGY_GAIN_PER_HIT));
+        SoundManager.getInstance().play(Sfx.SHOOT_PLAYER, 0.85f);
 
         this.attackLockTimer = 0.09;
         this.attackCooldownTimer = 0.22;
@@ -77,7 +79,6 @@ public class TechnoArcanist extends PlayableCharacter {
         int beamDamage = BASE_BEAM_DAMAGE + (getAtkUpgradeLv() * 8);
 
         if (aimUp) {
-            // W + K: Vertical Anti-Air Charged Beam lurus ke langit
             spawnProjectile(Projectile.createVerticalChargedBeam(getCenterX(), y - 2, beamDamage));
             this.vy = Math.max(this.vy, 90.0);
         } else {
@@ -90,6 +91,7 @@ public class TechnoArcanist extends PlayableCharacter {
         this.attackLockTimer = 0.18;
         this.attackCooldownTimer = 0.30;
         requestCameraShake(7.5, 0.22);
+        SoundManager.getInstance().play(Sfx.CHARGED_BEAM);
     }
 
     @Override

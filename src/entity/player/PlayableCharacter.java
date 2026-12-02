@@ -3,6 +3,8 @@ package entity.player;
 import core.Camera;
 import core.GameAction;
 import core.InputHandler;
+import core.SoundManager;
+import core.SoundManager.Sfx;
 import entity.Damageable;
 import entity.Entity;
 import entity.combat.Projectile;
@@ -239,6 +241,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
                     int healAmount = (int) Math.round(maxHp * 0.50);
                     hp = Math.min(maxHp, hp + healAmount);
                     healPending = false;
+                    SoundManager.getInstance().play(Sfx.HEAL_COMPLETE);
                 }
             }
         }
@@ -372,11 +375,13 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
                 standingPlatform = null;
                 coyoteTimer = 0.0;
                 jumpBufferTimer = 0.0;
+                SoundManager.getInstance().play(Sfx.JUMP, 0.8f);
             } else if (airJumpsRemaining > 0) {
                 vy = DOUBLE_JUMP_VELOCITY;
                 airJumpsRemaining--;
                 jumpBufferTimer = 0.0;
                 doubleJumpFxTimer = 0.18;
+                SoundManager.getInstance().play(Sfx.DOUBLE_JUMP, 0.9f);
             }
         }
     }
@@ -486,6 +491,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         vx = facingRight ? DODGE_SPEED : -DODGE_SPEED;
         vy = 0.0;
+        SoundManager.getInstance().play(Sfx.DODGE, 0.85f);
     }
 
     protected void triggerMeleeAttack(double reachWidth, double reachHeight, double duration,
@@ -542,6 +548,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.activeMeleeEnergyGain = 0;
         this.activeSlashColor = new Color(232, 121, 249);
         requestCameraShake(4.5, 0.14);
+        SoundManager.getInstance().play(Sfx.PHASE_DASH);
     }
 
     protected void spawnProjectile(Projectile projectile) {
@@ -608,6 +615,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         repairKitCount--;
         healLockTimer = HEAL_LOCK_DURATION;
         healPending = true;
+        SoundManager.getInstance().play(Sfx.HEAL_START, 0.8f);
         return true;
     }
 
@@ -624,6 +632,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         hp = Math.max(0, hp - finalDamage);
         hitFlashTimer = HIT_FLASH_DURATION;
+        SoundManager.getInstance().play(Sfx.HIT_PLAYER);
         knockbackLockTimer = 0.10;
         vx = knockbackX;
         vy = Math.min(vy, -150.0);

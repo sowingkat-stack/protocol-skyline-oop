@@ -1,5 +1,8 @@
 package entity.player;
 
+import core.SoundManager;
+import core.SoundManager.Sfx;
+
 import java.awt.Color;
 
 public class NeonPhantom extends PlayableCharacter {
@@ -31,8 +34,8 @@ public class NeonPhantom extends PlayableCharacter {
 
     @Override
     protected void performBasicAttack(boolean aimUp) {
+        SoundManager.getInstance().play(Sfx.SLASH_FAST);
         if (aimUp) {
-            // Anti-Air Rising Twin-Blade (W + J): super cepat ke atas
             triggerMeleeAttack(
                 64.0, 70.0, 0.10, 0.09, 0.18,
                 getAttackDamage(), 170.0, ENERGY_GAIN_PER_HIT,
@@ -54,7 +57,6 @@ public class NeonPhantom extends PlayableCharacter {
         }
         int dashDamage = BASE_DASH_DAMAGE + (getAtkUpgradeLv() * 6);
         if (aimUp) {
-            // W + K: Diagonal Anti-Air Phase Dash menebas musuh terbang sambil kebal
             double dashVx = facingRight ? 620.0 : -620.0;
             double dashVy = -580.0;
             triggerPhaseDash(0.22, dashVx, dashVy, dashDamage, 240.0);

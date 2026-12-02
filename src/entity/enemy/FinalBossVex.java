@@ -1,6 +1,8 @@
 package entity.enemy;
 
 import core.Camera;
+import core.SoundManager;
+import core.SoundManager.Sfx;
 import entity.combat.Projectile;
 import entity.player.PlayableCharacter;
 import world.Platform;
@@ -94,6 +96,7 @@ public class FinalBossVex extends Boss {
             vx = 0.0;
             vy = 0.0;
             requestCameraShake(9.5, 0.50);
+            SoundManager.getInstance().play(Sfx.BOSS_PHASE2);
         }
     }
 

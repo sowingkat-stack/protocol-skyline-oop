@@ -1,5 +1,6 @@
 package core;
 
+import core.SoundManager.Sfx;
 import entity.Hazard;
 import entity.Interactable;
 import entity.combat.Projectile;
@@ -543,6 +544,7 @@ public class WorldManager implements WorldContext {
                         player.addEnergy(engGain);
                     }
                     camera.triggerShake(player.isPhaseDashing() ? 4.5 : 3.2, 0.09);
+                    SoundManager.getInstance().play(Sfx.HIT_ENEMY, 0.85f);
                     spawnFloatingText(enemy.getCenterX() - 10, enemy.getY() - 8, "-" + dmg, new Color(248, 250, 252), 0.70);
                 }
             }
@@ -587,6 +589,7 @@ public class WorldManager implements WorldContext {
                             player.addEnergy(p.getEnergyGainOnHit());
                         }
                         camera.triggerShake(p.getType() == Projectile.Type.CHARGED_BEAM ? 5.0 : 2.5, 0.08);
+                        SoundManager.getInstance().play(Sfx.HIT_ENEMY, 0.78f);
                         spawnFloatingText(enemy.getCenterX() - 10, enemy.getY() - 8, "-" + p.getDamage(), new Color(125, 211, 252), 0.70);
                         if (!p.isActive()) break;
                     }
@@ -617,7 +620,10 @@ public class WorldManager implements WorldContext {
                 spawnFloatingText(enemy.getCenterX() - 22, enemy.getY() - 24, "+" + sp + " SP", new Color(250, 204, 21), 1.25);
 
                 if (enemy instanceof Boss) {
+                    SoundManager.getInstance().play(Sfx.BOSS_DEFEAT);
                     handleBossDefeated((Boss) enemy);
+                } else {
+                    SoundManager.getInstance().play(Sfx.ENEMY_DEATH, 0.82f);
                 }
             }
         }
@@ -767,6 +773,7 @@ public class WorldManager implements WorldContext {
         nearestInteractable = null;
         resetAllStandardEnemiesAndUnfinishedBosses();
 
+        SoundManager.getInstance().play(Sfx.PLAYER_DEATH);
         showNotification(msg);
         loadMap(checkpointMapId, checkpointSpawnX, checkpointSpawnY, false);
         player.respawnAt(checkpointSpawnX, checkpointSpawnY);
@@ -888,6 +895,7 @@ public class WorldManager implements WorldContext {
             spawnFloatingText(player.getCenterX() - 48, player.getY() - 18, "FULL RESTORE", new Color(45, 212, 191), 1.2);
         }
         resetAllStandardEnemiesAndUnfinishedBosses();
+        SoundManager.getInstance().play(Sfx.CHECKPOINT);
         showNotification("UPLINK NODE SEKTOR " + mapId + " DISINKRONKAN — HP, ENERGI & REPAIR KIT PENUH | MUSUH DIRESET");
     }
 
@@ -901,6 +909,7 @@ public class WorldManager implements WorldContext {
         double fy = activeDroppedPoint.getY();
         activeDroppedPoint = null;
         player.addSkillPoints(recovered);
+        SoundManager.getInstance().play(Sfx.PICKUP_SP);
         spawnFloatingText(fx - 20, fy - 16, "+" + recovered + " SP RECOVERED", new Color(250, 204, 21), 1.3);
         showNotification("DATA CORE DIPULIHKAN: +" + recovered + " SKILL POINTS!");
     }
@@ -924,6 +933,7 @@ public class WorldManager implements WorldContext {
             if (map1Gate != null) {
                 map1Gate.unlock();
             }
+            SoundManager.getInstance().play(Sfx.GATE_OPEN);
             showNotification("GERBANG SEKTOR 1 DIBUKA — OPERASI PENYUSUPAN DIMULAI!");
         }
     }
@@ -935,6 +945,7 @@ public class WorldManager implements WorldContext {
             if (map3ShortcutGate != null) {
                 map3ShortcutGate.unlock();
             }
+            SoundManager.getInstance().play(Sfx.GATE_OPEN);
             showNotification("SHORTCUT KORIDOR SEKTOR 3 TERBUKA PERMANEN!");
         }
     }
@@ -963,6 +974,7 @@ public class WorldManager implements WorldContext {
         inBossFight = true;
 
         camera.triggerShake(8.0, 0.30);
+        SoundManager.getInstance().play(Sfx.GATE_OPEN);
         showNotification("PERTARUNGAN PUNCAK: " + finalBossVex.getBossTitle());
     }
 

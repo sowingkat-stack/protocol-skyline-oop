@@ -1,6 +1,8 @@
 package entity.enemy;
 
 import core.Camera;
+import core.SoundManager;
+import core.SoundManager.Sfx;
 import entity.Damageable;
 import entity.Entity;
 import entity.combat.Projectile;
@@ -163,6 +165,9 @@ public abstract class Enemy extends Entity implements Damageable {
     protected void enterState(AIState next, double duration) {
         this.aiState = next;
         this.stateTimer = duration;
+        if (next == AIState.TELEGRAPH && this instanceof Boss) {
+            SoundManager.getInstance().play(Sfx.BOSS_TELEGRAPH, 0.72f);
+        }
         if (next != AIState.ATTACK) {
             this.activeAttackHitbox = null;
             this.playerHitThisAttack = false;
@@ -171,6 +176,13 @@ public abstract class Enemy extends Entity implements Damageable {
 
     protected void spawnProjectile(Projectile projectile) {
         pendingProjectiles.add(projectile);
+        if (projectile.getType() == Projectile.Type.SHOCKWAVE) {
+            SoundManager.getInstance().play(Sfx.BOSS_SLAM, 0.82f);
+        } else if (projectile.getType() == Projectile.Type.SWEEPING_LASER) {
+            SoundManager.getInstance().play(Sfx.BOSS_LASER, 0.95f);
+        } else {
+            SoundManager.getInstance().play(Sfx.ENEMY_SHOOT, 0.65f);
+        }
     }
 
     public List<Projectile> drainPendingProjectiles() {

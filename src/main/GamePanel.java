@@ -4,6 +4,9 @@ import core.Camera;
 import core.ControlConfig;
 import core.GameAction;
 import core.InputHandler;
+import core.SoundManager;
+import core.SoundManager.BgmTrack;
+import core.SoundManager.Sfx;
 import core.WorldManager;
 import core.XboxControllerReader.XboxInput;
 import entity.enemy.Boss;
@@ -84,6 +87,7 @@ public class GamePanel extends JPanel implements Runnable {
         this.camera = new Camera(SCREEN_WIDTH, SCREEN_HEIGHT);
         this.worldManager = new WorldManager(camera);
         this.menuRenderer = new MenuRenderer();
+        SoundManager.getInstance();
 
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(BG_DARK);
@@ -162,6 +166,19 @@ public class GamePanel extends JPanel implements Runnable {
         input.update();
         uiAnimTimer += dt;
 
+        // Shortcut audio global: [F2] Mute/Unmute semua audio, [F3] Toggle BGM
+        if (input.isKeyJustPressed(KeyEvent.VK_F2)) {
+            SoundManager.getInstance().toggleMute();
+            if (!SoundManager.getInstance().isMuted()) {
+                SoundManager.getInstance().play(Sfx.UI_CONFIRM, 0.7f);
+            }
+        } else if (input.isKeyJustPressed(KeyEvent.VK_F3)) {
+            SoundManager.getInstance().toggleBgm();
+            SoundManager.getInstance().play(Sfx.UI_MOVE, 0.7f);
+        }
+
+        syncBgmState();
+
         switch (currentState) {
             case MAIN_MENU:
                 updateMainMenuState();
@@ -194,6 +211,26 @@ public class GamePanel extends JPanel implements Runnable {
     // STATE UPDATES: MAIN_MENU -> CHAR_SELECT -> PROLOGUE -> PLAYING
     // =========================================================================
 
+    private void syncBgmState() {
+        SoundManager sm = SoundManager.getInstance();
+        boolean shouldDuck = (currentState == GameState.PAUSED
+            || currentState == GameState.DIALOG
+            || currentState == GameState.SHOP);
+        sm.setDucked(shouldDuck);
+
+        if (currentState == GameState.MAIN_MENU
+                || currentState == GameState.CHAR_SELECT
+                || currentState == GameState.PROLOGUE) {
+            sm.setBgmTrack(BgmTrack.MENU);
+        } else if (currentState == GameState.VICTORY) {
+            sm.setBgmTrack(BgmTrack.VICTORY);
+        } else if (worldManager.isInBossFight()) {
+            sm.setBgmTrack(BgmTrack.BOSS);
+        } else {
+            sm.setBgmTrack(BgmTrack.EXPLORE);
+        }
+    }
+
     private void updateMainMenuState() {
         if (controlsMenuOpen) {
             updateControlsMenuLogic();
@@ -203,9 +240,11 @@ public class GamePanel extends JPanel implements Runnable {
         if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.LS_UP)) {
             mainMenuSelected = (mainMenuSelected + 2) % 3;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
             mainMenuSelected = (mainMenuSelected + 1) % 3;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
                 || input.getXbox().isJustPressed(XboxInput.A)) {
             executeMainMenuOption(mainMenuSelected);
@@ -213,6 +252,7 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void executeMainMenuOption(int option) {
+        SoundManager.getInstance().play(Sfx.UI_CONFIRM);
         if (option == 0) {
             currentState = GameState.CHAR_SELECT;
             input.resetAllKeys();
@@ -222,6 +262,7 @@ public class GamePanel extends JPanel implements Runnable {
             waitingForRebind = false;
             input.resetAllKeys();
         } else {
+            SoundManager.getInstance().shutdown();
             input.getXbox().shutdown();
             System.exit(0);
         }
@@ -229,6 +270,7 @@ public class GamePanel extends JPanel implements Runnable {
 
     private void updateCharSelectState() {
         if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.B)) {
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
             currentState = GameState.MAIN_MENU;
             input.resetAllKeys();
             return;
@@ -237,11 +279,14 @@ public class GamePanel extends JPanel implements Runnable {
         if (input.isKeyJustPressed(KeyEvent.VK_A) || input.isKeyJustPressed(KeyEvent.VK_LEFT)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_LEFT) || input.getXbox().isJustPressed(XboxInput.LS_LEFT)) {
             selectedUnitIndex = (selectedUnitIndex + 2) % 3;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_D) || input.isKeyJustPressed(KeyEvent.VK_RIGHT)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_RIGHT) || input.getXbox().isJustPressed(XboxInput.LS_RIGHT)) {
             selectedUnitIndex = (selectedUnitIndex + 1) % 3;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
                 || input.getXbox().isJustPressed(XboxInput.A)) {
+            SoundManager.getInstance().play(Sfx.UI_CONFIRM);
             beginPrologue();
         }
     }
@@ -271,6 +316,7 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void advancePrologueSlide() {
+        SoundManager.getInstance().play(Sfx.UI_CONFIRM, 0.75f);
         String fullBody = MenuRenderer.PROLOGUE_SLIDES[prologueSlideIndex][1];
         if ((int) prologueCharProgress < fullBody.length()) {
             prologueCharProgress = fullBody.length();
@@ -381,9 +427,11 @@ public class GamePanel extends JPanel implements Runnable {
         if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.LS_UP)) {
             shopSelectedIndex = (shopSelectedIndex + 3) % 4;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
             shopSelectedIndex = (shopSelectedIndex + 1) % 4;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER)
                 || input.isKeyJustPressed(KeyEvent.VK_SPACE)
                 || input.isActionJustPressed(GameAction.INTERACT)
@@ -401,12 +449,15 @@ public class GamePanel extends JPanel implements Runnable {
                 if (player.getNextHpUpgradeCost() < 0) {
                     shopFeedback = "Chassis Armor sudah mencapai Level Maksimal (Lv 5/5)!";
                     shopFeedbackColor = AMBER_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 } else if (player.upgradeMaxHp()) {
                     shopFeedback = "BERHASIL! Max HP meningkat menjadi " + player.getMaxHp() + ".";
                     shopFeedbackColor = GREEN_XBOX;
+                    SoundManager.getInstance().play(Sfx.PICKUP_SP);
                 } else {
                     shopFeedback = "Skill Points tidak cukup! Butuh " + player.getNextHpUpgradeCost() + " SP.";
                     shopFeedbackColor = RED_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 }
                 break;
 
@@ -414,12 +465,15 @@ public class GamePanel extends JPanel implements Runnable {
                 if (player.getNextAtkUpgradeCost() < 0) {
                     shopFeedback = "Weapon Overclock sudah mencapai Level Maksimal (Lv 5/5)!";
                     shopFeedbackColor = AMBER_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 } else if (player.upgradeAttackDamage()) {
                     shopFeedback = "BERHASIL! Attack Power meningkat menjadi " + player.getAttackDamage() + ".";
                     shopFeedbackColor = GREEN_XBOX;
+                    SoundManager.getInstance().play(Sfx.PICKUP_SP);
                 } else {
                     shopFeedback = "Skill Points tidak cukup! Butuh " + player.getNextAtkUpgradeCost() + " SP.";
                     shopFeedbackColor = RED_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 }
                 break;
 
@@ -427,12 +481,15 @@ public class GamePanel extends JPanel implements Runnable {
                 if (player.getNextKitUpgradeCost() < 0) {
                     shopFeedback = "Kapasitas Repair Kit sudah Maksimal (5/5 Slot)!";
                     shopFeedbackColor = AMBER_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 } else if (player.upgradeRepairKitCap()) {
                     shopFeedback = "BERHASIL! Kapasitas Repair Kit kini " + player.getMaxRepairKits() + " (Terisi Penuh).";
                     shopFeedbackColor = GREEN_XBOX;
+                    SoundManager.getInstance().play(Sfx.PICKUP_SP);
                 } else {
                     shopFeedback = "Skill Points tidak cukup! Butuh " + player.getNextKitUpgradeCost() + " SP.";
                     shopFeedbackColor = RED_ACCENT;
+                    SoundManager.getInstance().play(Sfx.UI_ERROR);
                 }
                 break;
 
@@ -930,8 +987,9 @@ public class GamePanel extends JPanel implements Runnable {
         g2.drawString(worldManager.getCurrentMap().getSectorName(), 786, 40);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 11));
-        g2.setColor(xboxConnected ? GREEN_XBOX : TEXT_MUTED);
-        g2.drawString(xboxConnected ? "[XBOX PAD: ON]" : "[F1: CONTROLS]", 1146, 40);
+        boolean audioMuted = SoundManager.getInstance().isMuted();
+        g2.setColor(audioMuted ? RED_ACCENT : (xboxConnected ? GREEN_XBOX : TEXT_MUTED));
+        g2.drawString(audioMuted ? "[F2: MUTED]" : (xboxConnected ? "[XBOX PAD: ON]" : "[F2: AUDIO ON]"), 1146, 40);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(AMBER_ACCENT);
@@ -1134,11 +1192,17 @@ public class GamePanel extends JPanel implements Runnable {
         drawActionButton(g2, 435, 343, 410, 44, "[C / F1 / Y]  Custom Control Mapping", new Color(30, 41, 59), AMBER_ACCENT);
         drawActionButton(g2, 435, 401, 410, 44, "[M / BACK]  Kembali ke Main Menu", new Color(45, 24, 34), RED_ACCENT);
 
-        g2.setFont(new Font("Consolas", Font.PLAIN, 13));
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
+        SoundManager sm = SoundManager.getInstance();
+        g2.setColor(sm.isMuted() ? RED_ACCENT : CYAN_ACCENT);
+        g2.drawString("[F2] Audio: " + (sm.isMuted() ? "MUTED" : "ON")
+            + "   |   [F3] BGM: " + (sm.isBgmEnabled() ? "ON" : "OFF"), bx + 98, by + 278);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 12));
         g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);
         g2.drawString(input.getXbox().isConnected()
             ? "Xbox Controller Terdeteksi & Aktif (XInput)"
-            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 65, by + 292);
+            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 78, by + 300);
     }
 
     private void drawControlsOverlay(Graphics2D g2) {

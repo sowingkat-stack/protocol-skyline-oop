@@ -1,5 +1,8 @@
 package entity.player;
 
+import core.SoundManager;
+import core.SoundManager.Sfx;
+
 import java.awt.Color;
 
 public class CyberVanguard extends PlayableCharacter {
@@ -31,15 +34,14 @@ public class CyberVanguard extends PlayableCharacter {
 
     @Override
     protected void performBasicAttack(boolean aimUp) {
+        SoundManager.getInstance().play(Sfx.SLASH_HEAVY);
         if (aimUp) {
-            // Anti-Air Plasma Uppercut (W + J): jangkauan tinggi menyapu musuh terbang
             triggerMeleeAttack(
                 76.0, 74.0, 0.15, 0.17, 0.32,
                 getAttackDamage(), 260.0, ENERGY_GAIN_PER_HIT,
                 new Color(56, 189, 248), true, 0.0
             );
         } else {
-            // Tebasan plasma greatsword berat: cepat, knockback kuat, bisa di-dodge-cancel
             triggerMeleeAttack(
                 74.0, 48.0, 0.15, 0.17, 0.34,
                 getAttackDamage(), 340.0, ENERGY_GAIN_PER_HIT,
@@ -56,6 +58,7 @@ public class CyberVanguard extends PlayableCharacter {
         if (consumeEnergy(SHIELD_ENERGY_COST)) {
             shieldTimer = SHIELD_DURATION;
             requestCameraShake(3.0, 0.10);
+            SoundManager.getInstance().play(Sfx.SHIELD_ACTIVATE);
         }
     }
 
