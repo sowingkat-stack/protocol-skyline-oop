@@ -2,10 +2,9 @@ package main;
 
 import core.Camera;
 import core.InputHandler;
+import core.WorldManager;
 import entity.player.CyberVanguard;
 import entity.player.PlayableCharacter;
-import world.MovingPlatform;
-import world.Platform;
 
 import javax.swing.JPanel;
 import java.awt.Color;
@@ -17,8 +16,6 @@ import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
-import java.util.ArrayList;
-import java.util.List;
 
 public class GamePanel extends JPanel implements Runnable {
 
@@ -27,7 +24,6 @@ public class GamePanel extends JPanel implements Runnable {
     public static final int TARGET_FPS = 60;
 
     private static final Color BG_DARK = new Color(11, 18, 33);
-    private static final Color GRID_LINE = new Color(22, 36, 61);
     private static final Color CYAN_ACCENT = new Color(45, 212, 191);
     private static final Color RED_ACCENT = new Color(239, 68, 68);
     private static final Color TEXT_LIGHT = new Color(226, 232, 240);
@@ -38,23 +34,18 @@ public class GamePanel extends JPanel implements Runnable {
 
     private final InputHandler input;
     private final Camera camera;
+    private final WorldManager worldManager;
     private GameState currentState = GameState.PLAYING;
 
-    private final List<Platform> testPlatforms = new ArrayList<>();
-    private final double testMapWidth = 2400.0;
-    private final double pitKillY = 820.0;
-    private PlayableCharacter player;
-
     private int currentFps = 0;
-    private String statusBanner = "";
-    private double statusBannerTimer = 0.0;
 
     public GamePanel() {
         this.input = new InputHandler();
         this.camera = new Camera(SCREEN_WIDTH, SCREEN_HEIGHT);
-        this.camera.setMapBounds(testMapWidth, SCREEN_HEIGHT);
+        this.worldManager = new WorldManager(camera);
 
-        initStep3Arena();
+        PlayableCharacter player = new CyberVanguard(110, 520);
+        this.worldManager.setPlayer(player);
 
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(BG_DARK);
@@ -68,19 +59,6 @@ public class GamePanel extends JPanel implements Runnable {
                 input.resetAllKeys();
             }
         });
-    }
-
-    private void initStep3Arena() {
-        testPlatforms.add(new Platform(0, 600, 620, 120));
-        testPlatforms.add(new Platform(360, 490, 140, 24));
-        testPlatforms.add(new MovingPlatform(700, 560, 180, 24, 1020, 560, 130));
-        testPlatforms.add(new Platform(1240, 540, 420, 180));
-        testPlatforms.add(new Platform(1480, 430, 80, 110));
-        testPlatforms.add(new MovingPlatform(1720, 520, 160, 24, 1720, 340, 110));
-        testPlatforms.add(new Platform(1940, 360, 460, 360));
-
-        player = new CyberVanguard(120, 520);
-        camera.snapTo(player);
     }
 
     public void startGameLoop() {
@@ -149,47 +127,7 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        if (statusBannerTimer > 0.0) {
-            statusBannerTimer = Math.max(0.0, statusBannerTimer - dt);
-        }
-
-        for (Platform platform : testPlatforms) {
-            platform.update(dt);
-        }
-
-        // Tombol diagnostik: [T] uji kena 35 damage (white hit-flash, tanpa post-hit invincibility)
-        if (input.isKeyJustPressed(KeyEvent.VK_T)) {
-            int hpBefore = player.getHp();
-            player.takeDamage(35, player.isFacingRight() ? -240.0 : 240.0);
-            player.addEnergy(20);
-            int actualDmg = hpBefore - player.getHp();
-            if (actualDmg > 0) {
-                camera.triggerShake(5.5, 0.14);
-                showBanner("HIT: -" + actualDmg + " HP" + (player.isShieldActive() ? " (SHIELD 80%)" : " (WHITE FLASH)"));
-            } else if (player.isRespawnProtected()) {
-                showBanner("RESPAWN PROTECTION AKTIF (KEBAL 1.2s)");
-            } else if (player.isDodging()) {
-                showBanner("DODGE ROLL I-FRAMES!");
-            }
-        }
-
-        player.update(dt, input, testPlatforms, testMapWidth, pitKillY);
-
-        if (!player.isAlive()) {
-            String msg = player.didFallIntoPit()
-                ? String.format("JATUH JURANG! lastSafe=(%.0f, %.0f) -> Respawn + Kebal 1.2s", player.getLastSafeX(), player.getLastSafeY())
-                : "HP HABIS! -> Respawn + Kebal 1.2s";
-            showBanner(msg);
-            player.respawnAt(120, 520);
-            camera.snapTo(player);
-        }
-
-        camera.follow(player, dt);
-    }
-
-    private void showBanner(String text) {
-        statusBanner = text;
-        statusBannerTimer = 2.4;
+        worldManager.update(dt, input);
     }
 
     @Override
@@ -206,76 +144,69 @@ public class GamePanel extends JPanel implements Runnable {
             RenderingHints.VALUE_ANTIALIAS_OFF
         );
 
-        drawStep3Scene(g2);
+        worldManager.render(g2);
+        drawHud(g2);
 
         g2.dispose();
     }
 
-    private void drawStep3Scene(Graphics2D g2) {
-        g2.setColor(BG_DARK);
-        g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-
-        g2.setColor(GRID_LINE);
-        int offsetX = (int) -(camera.getX() * 0.4) % 48;
-        for (int x = offsetX; x < SCREEN_WIDTH; x += 48) {
-            g2.drawLine(x, 0, x, SCREEN_HEIGHT);
-        }
-        for (int y = 0; y < SCREEN_HEIGHT; y += 48) {
-            g2.drawLine(0, y, SCREEN_WIDTH, y);
+    private void drawHud(Graphics2D g2) {
+        PlayableCharacter player = worldManager.getPlayer();
+        if (player == null) {
+            return;
         }
 
-        for (Platform platform : testPlatforms) {
-            platform.render(g2, camera);
-        }
-
-        int safeX = camera.worldToScreenX(player.getLastSafeX());
-        int safeY = camera.worldToScreenY(player.getLastSafeY() + player.getHeight() - 8);
-        g2.setColor(new Color(250, 204, 21, 160));
-        g2.fillRect(safeX + 10, safeY, 16, 8);
-
-        player.render(g2, camera);
-
-        g2.setColor(new Color(15, 28, 48, 220));
-        g2.fillRect(18, 18, 320, 128);
+        // HUD Kiri Atas: HP, Stamina, Energy, Repair Kit
+        g2.setColor(new Color(11, 18, 33, 210));
+        g2.fillRect(18, 18, 330, 120);
         g2.setColor(CYAN_ACCENT);
-        g2.drawRect(18, 18, 320, 128);
+        g2.drawRect(18, 18, 330, 120);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(TEXT_LIGHT);
-        g2.drawString(player.getUnitName() + " [" + player.getRoleName() + "]  |  " + currentFps + " FPS", 30, 39);
+        g2.drawString(player.getUnitName() + " [" + player.getRoleName() + "]  |  " + currentFps + " FPS", 30, 38);
 
-        drawBar(g2, 30, 48, 220, 14, (double) player.getHp() / player.getMaxHp(),
+        drawBar(g2, 30, 48, 215, 14, (double) player.getHp() / player.getMaxHp(),
             new Color(220, 38, 38), "HP " + player.getHp() + "/" + player.getMaxHp());
-        drawBar(g2, 30, 68, 220, 11, player.getStamina() / player.getMaxStamina(),
+        drawBar(g2, 30, 68, 215, 11, player.getStamina() / player.getMaxStamina(),
             new Color(234, 179, 8), "STA " + (int) player.getStamina());
-        drawBar(g2, 30, 85, 220, 12, (double) player.getEnergy() / PlayableCharacter.MAX_ENERGY,
+        drawBar(g2, 30, 85, 215, 12, (double) player.getEnergy() / PlayableCharacter.MAX_ENERGY,
             new Color(14, 165, 233), "ENG " + player.getEnergy() + "/100");
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(new Color(52, 211, 153));
         g2.drawString("REPAIR KIT [Q/H]: " + player.getRepairKitCount() + "/" + player.getMaxRepairKits(), 30, 120);
 
-        g2.setFont(new Font("Consolas", Font.PLAIN, 12));
-        g2.setColor(TEXT_MUTED);
-        g2.drawString("lastSafe: (" + (int) player.getLastSafeX() + "," + (int) player.getLastSafeY() + ")", 30, 138);
+        // HUD Kanan Atas: Sektor Aktif & Skill Points
+        g2.setColor(new Color(11, 18, 33, 210));
+        g2.fillRect(850, 18, 412, 74);
+        g2.setColor(new Color(71, 85, 105));
+        g2.drawRect(850, 18, 412, 74);
 
-        g2.setColor(new Color(15, 28, 48, 200));
-        g2.fillRect(640, 18, 622, 64);
-        g2.setColor(new Color(51, 65, 85));
-        g2.drawRect(640, 18, 622, 64);
-        g2.setFont(new Font("Consolas", Font.PLAIN, 13));
+        g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("[A/D] Jalan  [SPACE] Lompat  [SHIFT/L] Dodge Roll  [J] Tebas  [K] Shield", 654, 42);
-        g2.setColor(TEXT_LIGHT);
-        g2.drawString("[Q/H] Repair Kit (0.8s)  [T] Tes Hit (White Flash)  [ESC] Pause", 654, 66);
+        g2.drawString(worldManager.getCurrentMap().getSectorName(), 866, 42);
 
-        if (statusBannerTimer > 0.0) {
-            g2.setColor(new Color(15, 23, 42, 225));
-            g2.fillRect(340, 100, 600, 34);
-            g2.setColor(new Color(250, 204, 21));
-            g2.drawRect(340, 100, 600, 34);
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.setColor(new Color(250, 204, 21));
+        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP", 866, 64);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 11));
+        g2.setColor(TEXT_MUTED);
+        g2.drawString("MAP " + worldManager.getCurrentMap().getMapId() + "/4  |  [A/D] [SPACE] [SHIFT/L] [J] [K] [Q/H]", 866, 83);
+
+        // Notifikasi transisi sektor / respawn
+        if (worldManager.hasActiveNotification()) {
+            String msg = worldManager.getNotificationText();
+            int boxW = Math.max(460, msg.length() * 9 + 40);
+            int boxX = (SCREEN_WIDTH - boxW) / 2;
+            g2.setColor(new Color(11, 18, 33, 230));
+            g2.fillRect(boxX, 102, boxW, 34);
+            g2.setColor(CYAN_ACCENT);
+            g2.drawRect(boxX, 102, boxW, 34);
             g2.setFont(new Font("Consolas", Font.BOLD, 14));
-            g2.drawString(statusBanner, 360, 122);
+            g2.setColor(TEXT_LIGHT);
+            g2.drawString(msg, boxX + 20, 124);
         }
 
         if (currentState == GameState.PAUSED) {
@@ -283,7 +214,7 @@ public class GamePanel extends JPanel implements Runnable {
             g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
             g2.setFont(new Font("Consolas", Font.BOLD, 30));
             g2.setColor(RED_ACCENT);
-            g2.drawString("PAUSED  —  Tekan [ESC] untuk lanjut", 355, 365);
+            g2.drawString("OPERATION PAUSED  —  [ESC] Resume", 365, 365);
         }
     }
 
