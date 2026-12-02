@@ -8,7 +8,7 @@ public class TechnoArcanist extends PlayableCharacter {
 
     private static final int BASE_HP = 95;
     private static final double BASE_STAMINA = 100.0;
-    private static final double BASE_SPEED = 3.8;
+    private static final double BASE_SPEED = 3.9;
     private static final int BASE_ATK = 17;
 
     private static final int ENERGY_GAIN_PER_HIT = 12;
@@ -32,32 +32,63 @@ public class TechnoArcanist extends PlayableCharacter {
     public int getSkillEnergyCost() { return BEAM_ENERGY_COST; }
 
     @Override
-    protected void performBasicAttack() {
-        // Proyektil energi lurus jarak jauh (17 dmg + 5/lv, +12 Energi saat kena musuh)
-        double spawnX = facingRight ? (x + width + 2) : (x - 24);
-        double spawnY = y + height * 0.42;
-        spawnProjectile(Projectile.createArcanistBolt(spawnX, spawnY, facingRight, getAttackDamage(), ENERGY_GAIN_PER_HIT));
+    protected void performBasicAttack(boolean aimUp) {
+        double dirX;
+        double dirY;
+        double spawnX;
+        double spawnY;
 
-        this.attackLockTimer = 0.14;
-        this.attackCooldownTimer = 0.28;
+        if (aimUp) {
+            // W + A/D -> tembak 45 derajat diagonal atas; W saja -> tembak 90 derajat lurus ke atas
+            if (moveInputLeft && !moveInputRight) {
+                dirX = -0.707;
+                dirY = -0.707;
+                spawnX = x - 8;
+                spawnY = y - 6;
+            } else if (moveInputRight && !moveInputLeft) {
+                dirX = 0.707;
+                dirY = -0.707;
+                spawnX = x + width - 4;
+                spawnY = y - 6;
+            } else {
+                dirX = 0.0;
+                dirY = -1.0;
+                spawnX = getCenterX() - 5;
+                spawnY = y - 18;
+            }
+        } else {
+            dirX = facingRight ? 1.0 : -1.0;
+            dirY = 0.0;
+            spawnX = facingRight ? (x + width + 2) : (x - 24);
+            spawnY = y + height * 0.40;
+        }
+
+        spawnProjectile(Projectile.createArcanistBolt(spawnX, spawnY, dirX, dirY, getAttackDamage(), ENERGY_GAIN_PER_HIT));
+
+        this.attackLockTimer = 0.09;
+        this.attackCooldownTimer = 0.22;
     }
 
     @Override
-    protected void useActiveSkill() {
-        // Charged Beam: sinar energi tembus banyak musuh (58 dmg + 8/lv, biaya 50 Energi)
+    protected void useActiveSkill(boolean aimUp) {
         if (!consumeEnergy(BEAM_ENERGY_COST)) {
             return;
         }
         int beamDamage = BASE_BEAM_DAMAGE + (getAtkUpgradeLv() * 8);
-        double originX = facingRight ? (x + width + 4) : (x - 4);
-        double centerY = y + height * 0.44;
 
-        spawnProjectile(Projectile.createChargedBeam(originX, centerY, facingRight, beamDamage));
+        if (aimUp) {
+            // W + K: Vertical Anti-Air Charged Beam lurus ke langit
+            spawnProjectile(Projectile.createVerticalChargedBeam(getCenterX(), y - 2, beamDamage));
+            this.vy = Math.max(this.vy, 90.0);
+        } else {
+            double originX = facingRight ? (x + width + 4) : (x - 4);
+            double centerY = y + height * 0.44;
+            spawnProjectile(Projectile.createChargedBeam(originX, centerY, facingRight, beamDamage));
+            this.vx = facingRight ? -95.0 : 95.0;
+        }
 
-        this.attackLockTimer = 0.26;
-        this.attackCooldownTimer = 0.36;
-        // Recoil ringan & getaran kamera untuk sensasi tembakan berat
-        this.vx = facingRight ? -110.0 : 110.0;
+        this.attackLockTimer = 0.18;
+        this.attackCooldownTimer = 0.30;
         requestCameraShake(7.5, 0.22);
     }
 

@@ -6,7 +6,7 @@ public class NeonPhantom extends PlayableCharacter {
 
     private static final int BASE_HP = 115;
     private static final double BASE_STAMINA = 120.0;
-    private static final double BASE_SPEED = 4.8;
+    private static final double BASE_SPEED = 4.9;
     private static final int BASE_ATK = 15;
 
     private static final int ENERGY_GAIN_PER_HIT = 12;
@@ -30,23 +30,38 @@ public class NeonPhantom extends PlayableCharacter {
     public int getSkillEnergyCost() { return DASH_ENERGY_COST; }
 
     @Override
-    protected void performBasicAttack() {
-        // Tebasan kilat berkecepatan tinggi (15 dmg + 5/lv, cooldown singkat, +12 Energi/hit)
-        triggerMeleeAttack(
-            52.0, 36.0, 0.10, 0.12, 0.22,
-            getAttackDamage(), 190.0, ENERGY_GAIN_PER_HIT,
-            new Color(232, 121, 249)
-        );
+    protected void performBasicAttack(boolean aimUp) {
+        if (aimUp) {
+            // Anti-Air Rising Twin-Blade (W + J): super cepat ke atas
+            triggerMeleeAttack(
+                64.0, 70.0, 0.10, 0.09, 0.18,
+                getAttackDamage(), 170.0, ENERGY_GAIN_PER_HIT,
+                new Color(232, 121, 249), true, 0.0
+            );
+        } else {
+            triggerMeleeAttack(
+                58.0, 40.0, 0.10, 0.09, 0.18,
+                getAttackDamage(), 190.0, ENERGY_GAIN_PER_HIT,
+                new Color(232, 121, 249), false, 150.0
+            );
+        }
     }
 
     @Override
-    protected void useActiveSkill() {
-        // Phase Dash: melesat tembus musuh + kebal sesaat + 35 dmg (+6/lv, biaya 35 Energi)
+    protected void useActiveSkill(boolean aimUp) {
         if (!consumeEnergy(DASH_ENERGY_COST)) {
             return;
         }
         int dashDamage = BASE_DASH_DAMAGE + (getAtkUpgradeLv() * 6);
-        triggerPhaseDash(0.22, 860.0, dashDamage, 250.0);
+        if (aimUp) {
+            // W + K: Diagonal Anti-Air Phase Dash menebas musuh terbang sambil kebal
+            double dashVx = facingRight ? 620.0 : -620.0;
+            double dashVy = -580.0;
+            triggerPhaseDash(0.22, dashVx, dashVy, dashDamage, 240.0);
+        } else {
+            double dashVx = facingRight ? 880.0 : -880.0;
+            triggerPhaseDash(0.22, dashVx, 0.0, dashDamage, 250.0);
+        }
     }
 
     @Override

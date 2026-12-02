@@ -1,6 +1,7 @@
 package entity.player;
 
 import core.Camera;
+import core.GameAction;
 import core.InputHandler;
 import entity.Damageable;
 import entity.Entity;
@@ -8,29 +9,39 @@ import entity.combat.Projectile;
 import world.MovingPlatform;
 import world.Platform;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
-import java.awt.event.KeyEvent;
+import java.awt.Stroke;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 
 public abstract class PlayableCharacter extends Entity implements Damageable {
 
-    public static final double GRAVITY = 1550.0;
-    public static final double MAX_FALL_SPEED = 980.0;
-    public static final double JUMP_VELOCITY = -620.0;
-    public static final double SPEED_SCALE = 75.0;
+    public static final double GRAVITY = 1520.0;
+    public static final double MAX_FALL_SPEED = 940.0;
+    public static final double JUMP_VELOCITY = -625.0;
+    public static final double DOUBLE_JUMP_VELOCITY = -530.0;
+    public static final double SPEED_SCALE = 82.0;
 
-    public static final double DODGE_STAMINA_COST = 30.0;
-    public static final double DODGE_DURATION = 0.25;
-    public static final double DODGE_SPEED = 560.0;
-    public static final double DODGE_COOLDOWN = 0.40;
+    private static final double GROUND_ACCEL = 3200.0;
+    private static final double GROUND_DECEL = 3600.0;
+    private static final double AIR_ACCEL = 2200.0;
+    private static final double AIR_DECEL = 1100.0;
 
-    public static final double STAMINA_REGEN_RATE = 28.0;
-    public static final double STAMINA_REGEN_DELAY = 0.60;
+    private static final double COYOTE_TIME = 0.10;
+    private static final double INPUT_BUFFER_TIME = 0.12;
 
-    public static final double HEAL_LOCK_DURATION = 0.80;
+    public static final double DODGE_STAMINA_COST = 24.0;
+    public static final double DODGE_DURATION = 0.24;
+    public static final double DODGE_SPEED = 600.0;
+    public static final double DODGE_COOLDOWN = 0.22;
+
+    public static final double STAMINA_REGEN_RATE = 34.0;
+    public static final double STAMINA_REGEN_DELAY = 0.48;
+
+    public static final double HEAL_LOCK_DURATION = 0.75;
     public static final double RESPAWN_IFRAME_DURATION = 1.20;
     public static final double HIT_FLASH_DURATION = 0.14;
 
@@ -41,7 +52,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private static final int[] STAT_UPGRADE_COSTS = { 50, 100, 175, 275, 400 };
     private static final int[] KIT_UPGRADE_COSTS = { 150, 300 };
 
-    // Enkapsulasi penuh atribut sensitif
     private final int baseMaxHp;
     private final int baseAttackDamage;
     private final double baseMoveSpeed;
@@ -59,7 +69,19 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private int maxRepairKits = 3;
     private int repairKitCount = 3;
 
-    // Status Combat & Timer (tanpa post-hit invincibility; kebal hanya saat respawn / dodge / phase dash)
+    private double coyoteTimer = 0.0;
+    private double jumpBufferTimer = 0.0;
+    private double dodgeBufferTimer = 0.0;
+    private double attackBufferTimer = 0.0;
+    private double skillBufferTimer = 0.0;
+    private boolean bufferedAimUp = false;
+    private boolean jumpHeld = false;
+    protected boolean moveInputLeft = false;
+    protected boolean moveInputRight = false;
+
+    private int airJumpsRemaining = 1;
+    private double doubleJumpFxTimer = 0.0;
+
     protected double respawnIFrameTimer = 0.0;
     protected double hitFlashTimer = 0.0;
     protected double knockbackLockTimer = 0.0;
@@ -76,9 +98,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     protected double shieldTimer = 0.0;
     protected double phaseDashTimer = 0.0;
 
-    // Melee / Dash Hitbox Aktif
     protected Rectangle2D.Double activeMeleeHitbox = null;
     protected double meleeHitboxTimer = 0.0;
+    protected double meleeHitboxMaxDuration = 0.14;
     protected double meleeOffsetX = 0.0;
     protected double meleeOffsetY = 0.0;
     protected double meleeWidth = 0.0;
@@ -87,21 +109,19 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     protected double activeMeleeKnockback = 0.0;
     protected int activeMeleeEnergyGain = 0;
     protected int currentAttackId = 0;
+    protected boolean activeMeleeIsAntiAir = false;
     protected Color activeSlashColor = new Color(45, 212, 191);
 
-    // Antrean proyektil & permintaan camera shake untuk WorldManager
     private final List<Projectile> pendingProjectiles = new ArrayList<>();
     private double pendingShakeIntensity = 0.0;
     private double pendingShakeDuration = 0.0;
 
-    // Jejak afterimage untuk Dodge Roll & Phase Dash
-    private final double[] ghostX = new double[4];
-    private final double[] ghostY = new double[4];
-    private final double[] ghostAlpha = new double[4];
+    private final double[] ghostX = new double[5];
+    private final double[] ghostY = new double[5];
+    private final double[] ghostAlpha = new double[5];
     private int ghostWriteIdx = 0;
     private double ghostSampleTimer = 0.0;
 
-    // Pencatatan pijakan aman & platform pijakan saat ini
     private Platform standingPlatform = null;
     private double lastSafeX;
     private double lastSafeY;
@@ -124,13 +144,12 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.lastSafeY = y;
     }
 
-    // Kontrak Polimorfik Karakter
     public abstract String getUnitName();
     public abstract String getRoleName();
     public abstract String getSkillName();
     public abstract int getSkillEnergyCost();
-    protected abstract void performBasicAttack();
-    protected abstract void useActiveSkill();
+    protected abstract void performBasicAttack(boolean aimUp);
+    protected abstract void useActiveSkill(boolean aimUp);
     protected abstract Color getPrimaryColor();
     protected abstract Color getVisorColor();
 
@@ -146,27 +165,25 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             return;
         }
 
-        // 1. Ikuti pergerakan MovingPlatform sebelum memproses input & fisika
         if (grounded && standingPlatform != null && standingPlatform.isSolid()) {
             x += standingPlatform.getDeltaX();
             y += standingPlatform.getDeltaY();
         }
 
-        // 2. Proses Input Aksi
-        handleInput(input);
-
-        // 3. Resolusi Gerak & Tabrakan AABB Terpisah (X dulu, lalu Y)
+        handleInput(dt, input);
         resolvePhysicsAndCollisions(dt, platforms, mapWidth);
 
-        // 4. Sinkronkan posisi hitbox melee/phase-dash mengikuti badan karakter
+        if (grounded) {
+            coyoteTimer = COYOTE_TIME;
+            airJumpsRemaining = 1;
+        }
+
         if (activeMeleeHitbox != null && meleeHitboxTimer > 0.0) {
             activeMeleeHitbox.setRect(x + meleeOffsetX, y + meleeOffsetY, meleeWidth, meleeHeight);
         }
 
-        // 5. Rekam jejak afterimage saat Dodge Roll / Phase Dash
         updateAfterimages(dt);
 
-        // 6. Rekam pijakan aman terakhir (khusus platform statis untuk edge-case jurang langit)
         if (grounded && standingPlatform != null && !(standingPlatform instanceof MovingPlatform)) {
             double cx = getCenterX();
             if (cx >= standingPlatform.getX() + 12 && cx <= standingPlatform.getX() + standingPlatform.getWidth() - 12) {
@@ -175,7 +192,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             }
         }
 
-        // 7. Deteksi jatuh ke jurang langit Stratos-01
         if (y > pitKillY) {
             fellIntoPit = true;
             hp = 0;
@@ -183,6 +199,13 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     }
 
     private void updateTimers(double dt) {
+        if (coyoteTimer > 0.0) coyoteTimer = Math.max(0.0, coyoteTimer - dt);
+        if (jumpBufferTimer > 0.0) jumpBufferTimer = Math.max(0.0, jumpBufferTimer - dt);
+        if (dodgeBufferTimer > 0.0) dodgeBufferTimer = Math.max(0.0, dodgeBufferTimer - dt);
+        if (attackBufferTimer > 0.0) attackBufferTimer = Math.max(0.0, attackBufferTimer - dt);
+        if (skillBufferTimer > 0.0) skillBufferTimer = Math.max(0.0, skillBufferTimer - dt);
+        if (doubleJumpFxTimer > 0.0) doubleJumpFxTimer = Math.max(0.0, doubleJumpFxTimer - dt);
+
         if (respawnIFrameTimer > 0.0) respawnIFrameTimer = Math.max(0.0, respawnIFrameTimer - dt);
         if (hitFlashTimer > 0.0) hitFlashTimer = Math.max(0.0, hitFlashTimer - dt);
         if (knockbackLockTimer > 0.0) knockbackLockTimer = Math.max(0.0, knockbackLockTimer - dt);
@@ -195,7 +218,8 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         if (phaseDashTimer > 0.0) {
             phaseDashTimer = Math.max(0.0, phaseDashTimer - dt);
             if (phaseDashTimer <= 0.0) {
-                vx *= 0.25; // Rem halus di akhir Phase Dash
+                vx *= 0.30;
+                vy *= 0.35;
             }
         }
 
@@ -229,7 +253,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private void updateAfterimages(double dt) {
         for (int i = 0; i < ghostAlpha.length; i++) {
             if (ghostAlpha[i] > 0.0) {
-                ghostAlpha[i] = Math.max(0.0, ghostAlpha[i] - dt * 3.8);
+                ghostAlpha[i] = Math.max(0.0, ghostAlpha[i] - dt * 4.2);
             }
         }
         if (dodgeTimer > 0.0 || phaseDashTimer > 0.0) {
@@ -237,86 +261,134 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             if (ghostSampleTimer <= 0.0) {
                 ghostX[ghostWriteIdx] = x;
                 ghostY[ghostWriteIdx] = y;
-                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.72 : 0.48;
+                ghostAlpha[ghostWriteIdx] = phaseDashTimer > 0.0 ? 0.78 : 0.52;
                 ghostWriteIdx = (ghostWriteIdx + 1) % ghostAlpha.length;
-                ghostSampleTimer = 0.045;
+                ghostSampleTimer = 0.038;
             }
         } else {
             ghostSampleTimer = 0.0;
         }
     }
 
-    private void handleInput(InputHandler input) {
+    private void handleInput(double dt, InputHandler input) {
         if (input == null) {
             return;
         }
 
-        boolean moveLeft = input.isKeyDown(KeyEvent.VK_A);
-        boolean moveRight = input.isKeyDown(KeyEvent.VK_D);
-        boolean jumpPressed = input.isKeyJustPressed(KeyEvent.VK_SPACE);
-        boolean attackPressed = input.isKeyJustPressed(KeyEvent.VK_J);
-        boolean skillPressed = input.isKeyJustPressed(KeyEvent.VK_K);
-        boolean dodgePressed = input.isKeyJustPressed(KeyEvent.VK_SHIFT) || input.isKeyJustPressed(KeyEvent.VK_L);
-        boolean healPressed = input.isKeyJustPressed(KeyEvent.VK_Q) || input.isKeyJustPressed(KeyEvent.VK_H);
+        moveInputLeft = input.isActionDown(GameAction.MOVE_LEFT);
+        moveInputRight = input.isActionDown(GameAction.MOVE_RIGHT);
+        boolean aimUp = input.isActionDown(GameAction.AIM_UP);
+        jumpHeld = input.isActionDown(GameAction.JUMP);
 
-        if (dodgeTimer > 0.0 || phaseDashTimer > 0.0) {
+        if (input.isActionJustPressed(GameAction.JUMP)) {
+            jumpBufferTimer = INPUT_BUFFER_TIME;
+        }
+        if (input.isActionJustPressed(GameAction.DODGE)) {
+            dodgeBufferTimer = INPUT_BUFFER_TIME;
+        }
+        if (input.isActionJustPressed(GameAction.ATTACK)) {
+            attackBufferTimer = INPUT_BUFFER_TIME;
+            bufferedAimUp = aimUp;
+        }
+        if (input.isActionJustPressed(GameAction.SKILL)) {
+            skillBufferTimer = INPUT_BUFFER_TIME;
+            bufferedAimUp = aimUp;
+        }
+        boolean healPressed = input.isActionJustPressed(GameAction.HEAL);
+
+        if (phaseDashTimer > 0.0) {
             return;
         }
 
-        if (knockbackLockTimer > 0.0) {
-            return;
-        }
-
-        if (dodgePressed && canDodge()) {
-            if (moveLeft && !moveRight) facingRight = false;
-            else if (moveRight && !moveLeft) facingRight = true;
+        // 1. Dodge Roll (Dodge-Cancel prioritas tertinggi)
+        if (dodgeBufferTimer > 0.0 && canDodge()) {
+            dodgeBufferTimer = 0.0;
+            if (moveInputLeft && !moveInputRight) facingRight = false;
+            else if (moveInputRight && !moveInputLeft) facingRight = true;
             startDodgeRoll();
             return;
         }
 
+        if (dodgeTimer > 0.0) {
+            return;
+        }
+
+        if (knockbackLockTimer > 0.0) {
+            vx *= Math.pow(0.20, dt);
+            return;
+        }
+
+        // 2. Repair Kit
         if (healPressed && canUseRepairKit()) {
             useRepairKit();
         }
 
-        if (attackPressed && canAttack()) {
-            performBasicAttack();
+        // 3. Basic Attack
+        if (attackBufferTimer > 0.0 && canAttack()) {
+            attackBufferTimer = 0.0;
+            if (moveInputLeft && !moveInputRight) facingRight = false;
+            else if (moveInputRight && !moveInputLeft) facingRight = true;
+            performBasicAttack(aimUp || bufferedAimUp);
         }
 
-        if (skillPressed && canUseSkill()) {
-            useActiveSkill();
+        // 4. Active Skill
+        if (skillBufferTimer > 0.0 && canUseSkill()) {
+            skillBufferTimer = 0.0;
+            if (moveInputLeft && !moveInputRight) facingRight = false;
+            else if (moveInputRight && !moveInputLeft) facingRight = true;
+            useActiveSkill(aimUp || bufferedAimUp);
             if (phaseDashTimer > 0.0) {
                 return;
             }
         }
 
-        if (attackLockTimer > 0.0) {
-            vx *= 0.72;
-        } else {
-            double moveSpeedPx = baseMoveSpeed * SPEED_SCALE;
-            if (healLockTimer > 0.0) {
-                moveSpeedPx *= 0.28;
-            }
-
-            if (moveLeft && !moveRight) {
-                vx = -moveSpeedPx;
-                facingRight = false;
-            } else if (moveRight && !moveLeft) {
-                vx = moveSpeedPx;
-                facingRight = true;
-            } else {
-                vx = 0.0;
-            }
+        // 5. Gerak Horizontal Halus
+        double maxSpeed = baseMoveSpeed * SPEED_SCALE;
+        if (healLockTimer > 0.0) {
+            maxSpeed *= 0.35;
+        } else if (attackLockTimer > 0.0) {
+            maxSpeed *= grounded ? 0.32 : 0.80;
         }
 
-        if (jumpPressed && grounded && attackLockTimer <= 0.0 && healLockTimer <= 0.0) {
-            vy = JUMP_VELOCITY;
-            grounded = false;
-            standingPlatform = null;
+        double targetVx = 0.0;
+        if (moveInputLeft && !moveInputRight) {
+            targetVx = -maxSpeed;
+            if (attackLockTimer <= 0.0) facingRight = false;
+        } else if (moveInputRight && !moveInputLeft) {
+            targetVx = maxSpeed;
+            if (attackLockTimer <= 0.0) facingRight = true;
+        }
+
+        double accel = (targetVx != 0.0)
+            ? (grounded ? GROUND_ACCEL : AIR_ACCEL)
+            : (grounded ? GROUND_DECEL : AIR_DECEL);
+        vx = moveTowards(vx, targetVx, accel * dt);
+
+        // 6. Lompat & Jet Double Jump
+        if (jumpBufferTimer > 0.0 && healLockTimer <= 0.0) {
+            if (grounded || coyoteTimer > 0.0) {
+                vy = JUMP_VELOCITY;
+                grounded = false;
+                standingPlatform = null;
+                coyoteTimer = 0.0;
+                jumpBufferTimer = 0.0;
+            } else if (airJumpsRemaining > 0) {
+                vy = DOUBLE_JUMP_VELOCITY;
+                airJumpsRemaining--;
+                jumpBufferTimer = 0.0;
+                doubleJumpFxTimer = 0.18;
+            }
         }
     }
 
+    private double moveTowards(double current, double target, double maxDelta) {
+        if (Math.abs(target - current) <= maxDelta) {
+            return target;
+        }
+        return current + Math.signum(target - current) * maxDelta;
+    }
+
     private void resolvePhysicsAndCollisions(double dt, List<Platform> platforms, double mapWidth) {
-        // --- SUMBU X ---
         x += vx * dt;
 
         if (x < 0.0) {
@@ -351,11 +423,17 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             }
         }
 
-        // --- SUMBU Y ---
         if (phaseDashTimer > 0.0) {
+            // Pertahankan vy Phase Dash
+        } else if (dodgeTimer > 0.0) {
             vy = 0.0;
         } else {
-            vy = Math.min(MAX_FALL_SPEED, vy + GRAVITY * dt);
+            double effectiveGravity = (vy < 0.0 && !jumpHeld) ? (GRAVITY * 1.95) : GRAVITY;
+            if (!grounded && attackLockTimer > 0.0 && vy > 80.0) {
+                effectiveGravity *= 0.35;
+                vy = Math.min(vy, 110.0);
+            }
+            vy = Math.min(MAX_FALL_SPEED, vy + effectiveGravity * dt);
         }
 
         y += vy * dt;
@@ -385,41 +463,72 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         consumeStamina(DODGE_STAMINA_COST);
         dodgeTimer = DODGE_DURATION;
         dodgeCooldownTimer = DODGE_COOLDOWN;
+
+        attackLockTimer = 0.0;
+        meleeHitboxTimer = 0.0;
+        activeMeleeHitbox = null;
+        knockbackLockTimer = 0.0;
+        if (healLockTimer > 0.0) {
+            healLockTimer = 0.0;
+            healPending = false;
+        }
+
         vx = facingRight ? DODGE_SPEED : -DODGE_SPEED;
+        vy = 0.0;
     }
 
     protected void triggerMeleeAttack(double reachWidth, double reachHeight, double duration,
                                       double lockDuration, double cooldown, int damage,
-                                      double knockback, int energyGain, Color slashColor) {
+                                      double knockback, int energyGain, Color slashColor,
+                                      boolean antiAir, double forwardLunge) {
         currentAttackId++;
         this.meleeWidth = reachWidth;
         this.meleeHeight = reachHeight;
-        this.meleeOffsetX = facingRight ? (width - 4) : (-reachWidth + 4);
-        this.meleeOffsetY = (height - reachHeight) * 0.5;
+        this.activeMeleeIsAntiAir = antiAir;
+
+        if (antiAir) {
+            this.meleeOffsetX = facingRight ? -8.0 : (width - reachWidth + 8.0);
+            this.meleeOffsetY = -reachHeight + 24.0;
+        } else {
+            this.meleeOffsetX = facingRight ? (width - 6.0) : (-reachWidth + 6.0);
+            this.meleeOffsetY = (height - reachHeight) * 0.42;
+        }
+
         this.activeMeleeHitbox = new Rectangle2D.Double(x + meleeOffsetX, y + meleeOffsetY, reachWidth, reachHeight);
         this.meleeHitboxTimer = duration;
+        this.meleeHitboxMaxDuration = duration;
         this.attackLockTimer = lockDuration;
         this.attackCooldownTimer = cooldown;
         this.activeMeleeDamage = damage;
         this.activeMeleeKnockback = knockback;
         this.activeMeleeEnergyGain = energyGain;
         this.activeSlashColor = slashColor;
+
+        if (grounded && !antiAir && forwardLunge > 0.0) {
+            vx = facingRight ? forwardLunge : -forwardLunge;
+        } else if (!grounded && vy > 0.0) {
+            vy = Math.min(vy, 60.0);
+        }
     }
 
-    protected void triggerPhaseDash(double duration, double dashSpeed, int damage, double knockback) {
+    protected void triggerPhaseDash(double duration, double dashVx, double dashVy, int damage, double knockback) {
         currentAttackId++;
         this.phaseDashTimer = duration;
-        this.vx = facingRight ? dashSpeed : -dashSpeed;
-        this.vy = 0.0;
-        this.meleeWidth = width + 24;
-        this.meleeHeight = height + 4;
-        this.meleeOffsetX = -12;
-        this.meleeOffsetY = -2;
+        this.vx = dashVx;
+        this.vy = dashVy;
+        this.grounded = false;
+        this.standingPlatform = null;
+        this.meleeWidth = width + 28;
+        this.meleeHeight = height + 10;
+        this.meleeOffsetX = -14;
+        this.meleeOffsetY = -5;
+        this.activeMeleeIsAntiAir = dashVy < -10.0;
         this.activeMeleeHitbox = new Rectangle2D.Double(x + meleeOffsetX, y + meleeOffsetY, meleeWidth, meleeHeight);
         this.meleeHitboxTimer = duration;
+        this.meleeHitboxMaxDuration = duration;
         this.activeMeleeDamage = damage;
         this.activeMeleeKnockback = knockback;
-        this.activeMeleeEnergyGain = 0; // Active skill tidak menambah energi
+        this.activeMeleeEnergyGain = 0;
         this.activeSlashColor = new Color(232, 121, 249);
         requestCameraShake(4.5, 0.14);
     }
@@ -455,23 +564,19 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     public boolean canDodge() {
         return dodgeTimer <= 0.0
             && dodgeCooldownTimer <= 0.0
-            && attackLockTimer <= 0.0
-            && healLockTimer <= 0.0
             && phaseDashTimer <= 0.0
             && stamina >= DODGE_STAMINA_COST;
     }
 
     public boolean canAttack() {
         return attackCooldownTimer <= 0.0
-            && attackLockTimer <= 0.0
             && dodgeTimer <= 0.0
             && healLockTimer <= 0.0
             && phaseDashTimer <= 0.0;
     }
 
     public boolean canUseSkill() {
-        return attackLockTimer <= 0.0
-            && dodgeTimer <= 0.0
+        return dodgeTimer <= 0.0
             && healLockTimer <= 0.0
             && phaseDashTimer <= 0.0;
     }
@@ -495,8 +600,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         return true;
     }
 
-    // --- Implementasi Damageable + Enkapsulasi ---
-
     @Override
     public void takeDamage(int amount, double knockbackX) {
         if (!isAlive() || amount <= 0 || isInvincible()) {
@@ -510,9 +613,9 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
 
         hp = Math.max(0, hp - finalDamage);
         hitFlashTimer = HIT_FLASH_DURATION;
-        knockbackLockTimer = 0.14;
+        knockbackLockTimer = 0.10;
         vx = knockbackX;
-        vy = Math.min(vy, -170.0);
+        vy = Math.min(vy, -150.0);
         grounded = false;
         standingPlatform = null;
     }
@@ -564,8 +667,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         skillPoints = 0;
         return dropped;
     }
-
-    // --- Enkapsulasi Upgrade Tech-Merchant ---
 
     public int getNextHpUpgradeCost() {
         return hpUpgradeLv < MAX_UPGRADE_LEVEL ? STAT_UPGRADE_COSTS[hpUpgradeLv] : -1;
@@ -629,23 +730,28 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         this.hitFlashTimer = 0.0;
         this.knockbackLockTimer = 0.0;
         this.dodgeTimer = 0.0;
+        this.dodgeCooldownTimer = 0.0;
         this.attackLockTimer = 0.0;
+        this.attackCooldownTimer = 0.0;
         this.shieldTimer = 0.0;
         this.phaseDashTimer = 0.0;
         this.activeMeleeHitbox = null;
         this.meleeHitboxTimer = 0.0;
+        this.airJumpsRemaining = 1;
+        this.coyoteTimer = 0.0;
+        this.jumpBufferTimer = 0.0;
+        this.dodgeBufferTimer = 0.0;
+        this.attackBufferTimer = 0.0;
+        this.skillBufferTimer = 0.0;
         this.pendingProjectiles.clear();
         refillAtCheckpoint();
     }
-
-    // --- Rendering Visual Android Cyberpunk ---
 
     @Override
     public void render(Graphics2D g2, Camera camera) {
         int sw = (int) Math.round(width);
         int sh = (int) Math.round(height);
 
-        // 1. Render afterimage trail saat Dodge Roll / Phase Dash
         Color trailColor = phaseDashTimer > 0.0 ? getVisorColor() : getPrimaryColor();
         for (int i = 0; i < ghostAlpha.length; i++) {
             if (ghostAlpha[i] > 0.02) {
@@ -667,7 +773,14 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             drawY = sy + (sh - drawH);
         }
 
-        // 2. Aura proteksi Respawn
+        if (doubleJumpFxTimer > 0.0) {
+            int fxAlpha = (int) Math.min(255, 255 * (doubleJumpFxTimer / 0.18));
+            g2.setColor(new Color(56, 189, 248, fxAlpha));
+            g2.fillRect(sx - 4, sy + sh - 2, sw + 8, 6);
+            g2.setColor(new Color(224, 242, 254, fxAlpha));
+            g2.fillRect(sx + 6, sy + sh + 4, sw - 12, 8);
+        }
+
         if (respawnIFrameTimer > 0.0) {
             int auraAlpha = (int) (55 + 45 * (respawnIFrameTimer / RESPAWN_IFRAME_DURATION));
             g2.setColor(new Color(45, 212, 191, auraAlpha));
@@ -676,7 +789,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             g2.drawRect(sx - 6, drawY - 6, sw + 12, drawH + 12);
         }
 
-        // 3. Siluet Android Taktis
         Color baseColor = dodgeTimer > 0.0 ? new Color(71, 85, 105)
                         : (phaseDashTimer > 0.0 ? getVisorColor() : getPrimaryColor());
         Color darkArmor = new Color(15, 23, 42);
@@ -706,7 +818,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         int visorX = facingRight ? (sx + sw - 16) : (sx + 6);
         g2.fillRect(visorX, drawY + 5, 10, 5);
 
-        // 4. White Hit-Flash saat menerima damage (modern, tidak menghilang)
         if (hitFlashTimer > 0.0) {
             double flashRatio = hitFlashTimer / HIT_FLASH_DURATION;
             int whiteAlpha = (int) Math.round(235 * flashRatio);
@@ -718,7 +829,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             g2.fillRect(sx + sw - 14, drawY + headH + torsoH, 10, legH);
         }
 
-        // 5. Visual Energy Shield (Cyber-Vanguard)
         if (shieldTimer > 0.0) {
             g2.setColor(new Color(56, 189, 248, 65));
             g2.fillRect(sx - 10, drawY - 8, sw + 20, drawH + 16);
@@ -726,7 +836,6 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             g2.drawRect(sx - 10, drawY - 8, sw + 20, drawH + 16);
         }
 
-        // 6. Visual Heal Lock (Repair Kit 0,8 detik)
         if (healLockTimer > 0.0) {
             double progress = 1.0 - (healLockTimer / HEAL_LOCK_DURATION);
             g2.setColor(new Color(16, 185, 129, 70));
@@ -737,20 +846,47 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
             g2.fillRect(sx - 6, sy - 14, (int) ((sw + 12) * progress), 6);
         }
 
-        // 7. Visual Tebasan Melee / Aura Phase Dash Aktif
         if (activeMeleeHitbox != null && meleeHitboxTimer > 0.0) {
-            int mx = camera.worldToScreenX(activeMeleeHitbox.x);
-            int my = camera.worldToScreenY(activeMeleeHitbox.y);
-            int mw = (int) Math.round(activeMeleeHitbox.width);
-            int mh = (int) Math.round(activeMeleeHitbox.height);
-            g2.setColor(new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(), 125));
-            g2.fillRect(mx, my, mw, mh);
-            g2.setColor(new Color(240, 253, 250));
-            g2.drawRect(mx, my, mw - 1, mh - 1);
+            renderSlashEffect(g2, camera);
         }
     }
 
-    // --- Getters ---
+    private void renderSlashEffect(Graphics2D g2, Camera camera) {
+        int mx = camera.worldToScreenX(activeMeleeHitbox.x);
+        int my = camera.worldToScreenY(activeMeleeHitbox.y);
+        int mw = (int) Math.round(activeMeleeHitbox.width);
+        int mh = (int) Math.round(activeMeleeHitbox.height);
+        double ratio = Math.max(0.0, Math.min(1.0, meleeHitboxTimer / Math.max(0.01, meleeHitboxMaxDuration)));
+
+        Stroke prevStroke = g2.getStroke();
+        Color outer = new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(),
+            (int) (185 * ratio));
+        Color core = new Color(240, 253, 250, (int) (245 * ratio));
+
+        if (phaseDashTimer > 0.0) {
+            g2.setColor(new Color(activeSlashColor.getRed(), activeSlashColor.getGreen(), activeSlashColor.getBlue(),
+                (int) (110 * ratio)));
+            g2.fillRect(mx, my, mw, mh);
+            g2.setColor(core);
+            g2.drawRect(mx, my, mw - 1, mh - 1);
+        } else if (activeMeleeIsAntiAir) {
+            g2.setStroke(new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(outer);
+            g2.drawArc(mx + 4, my + 4, mw - 8, mh + 16, 15, 150);
+            g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(core);
+            g2.drawArc(mx + 4, my + 4, mw - 8, mh + 16, 20, 140);
+        } else {
+            int startAngle = facingRight ? -55 : 125;
+            g2.setStroke(new BasicStroke(11f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(outer);
+            g2.drawArc(mx - (facingRight ? mw / 3 : 0), my - 4, mw + mw / 3, mh + 8, startAngle, 110);
+            g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(core);
+            g2.drawArc(mx - (facingRight ? mw / 3 : 0), my - 4, mw + mw / 3, mh + 8, startAngle + 6, 98);
+        }
+        g2.setStroke(prevStroke);
+    }
 
     public int getAttackDamage() { return baseAttackDamage + (atkUpgradeLv * 5); }
     public double getStamina() { return stamina; }

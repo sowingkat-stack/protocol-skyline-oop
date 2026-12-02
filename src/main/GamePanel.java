@@ -1,8 +1,11 @@
 package main;
 
 import core.Camera;
+import core.ControlConfig;
+import core.GameAction;
 import core.InputHandler;
 import core.WorldManager;
+import core.XboxControllerReader.XboxInput;
 import entity.player.CyberVanguard;
 import entity.player.PlayableCharacter;
 
@@ -16,6 +19,8 @@ import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 public class GamePanel extends JPanel implements Runnable {
 
@@ -25,7 +30,9 @@ public class GamePanel extends JPanel implements Runnable {
 
     private static final Color BG_DARK = new Color(11, 18, 33);
     private static final Color CYAN_ACCENT = new Color(45, 212, 191);
+    private static final Color AMBER_ACCENT = new Color(250, 204, 21);
     private static final Color RED_ACCENT = new Color(239, 68, 68);
+    private static final Color GREEN_XBOX = new Color(34, 197, 94);
     private static final Color TEXT_LIGHT = new Color(226, 232, 240);
     private static final Color TEXT_MUTED = new Color(148, 163, 184);
 
@@ -38,6 +45,12 @@ public class GamePanel extends JPanel implements Runnable {
     private GameState currentState = GameState.PLAYING;
 
     private int currentFps = 0;
+
+    // State Menu Custom Control Mapping (dalam Pause Screen)
+    private boolean controlsMenuOpen = false;
+    private int selectedRow = 0;
+    private int selectedCol = 0; // 0 = Keyboard/Mouse, 1 = Xbox Controller
+    private boolean waitingForRebind = false;
 
     public GamePanel() {
         this.input = new InputHandler();
@@ -52,6 +65,17 @@ public class GamePanel extends JPanel implements Runnable {
         setDoubleBuffered(true);
         setFocusable(true);
         addKeyListener(input);
+        addMouseListener(input);
+
+        // Klik mouse langsung untuk memilih sel / tombol di menu Controls saat PAUSED
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                if (currentState == GameState.PAUSED && controlsMenuOpen && !waitingForRebind) {
+                    handleControlsMouseClick(e.getX(), e.getY());
+                }
+            }
+        });
 
         addFocusListener(new FocusAdapter() {
             @Override
@@ -115,11 +139,24 @@ public class GamePanel extends JPanel implements Runnable {
     private void update(double dt) {
         input.update();
 
-        if (currentState == GameState.PLAYING && input.isKeyJustPressed(KeyEvent.VK_ESCAPE)) {
-            currentState = GameState.PAUSED;
-            return;
-        } else if (currentState == GameState.PAUSED && input.isKeyJustPressed(KeyEvent.VK_ESCAPE)) {
-            currentState = GameState.PLAYING;
+        // Toggle Pause / Controls (ESC / START atau F1 langsung buka Controls)
+        if (currentState == GameState.PLAYING) {
+            if (input.isKeyJustPressed(KeyEvent.VK_F1)) {
+                currentState = GameState.PAUSED;
+                controlsMenuOpen = true;
+                waitingForRebind = false;
+                input.resetAllKeys();
+                return;
+            }
+            if (input.isActionJustPressed(GameAction.PAUSE)) {
+                currentState = GameState.PAUSED;
+                controlsMenuOpen = false;
+                waitingForRebind = false;
+                input.resetAllKeys();
+                return;
+            }
+        } else if (currentState == GameState.PAUSED) {
+            updatePausedAndControlsMenu();
             return;
         }
 
@@ -127,7 +164,7 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
-        // Tombol uji sementara Step 5: [1][2][3] ganti 3 unit android sebelum layar Character Select (Step 10)
+        // Tombol uji sementara sebelum layar Character Select (Step 10)
         if (input.isKeyJustPressed(KeyEvent.VK_1)) {
             worldManager.switchPlayerUnitInPlace(1);
         } else if (input.isKeyJustPressed(KeyEvent.VK_2)) {
@@ -137,6 +174,120 @@ public class GamePanel extends JPanel implements Runnable {
         }
 
         worldManager.update(dt, input);
+    }
+
+    private void updatePausedAndControlsMenu() {
+        GameAction[] actions = GameAction.values();
+
+        // Mode menangkap input baru (Keyboard, Mouse, atau Xbox Controller)
+        if (waitingForRebind) {
+            if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.BACK)) {
+                waitingForRebind = false;
+                input.cancelCapture();
+                return;
+            }
+
+            GameAction targetAction = actions[selectedRow];
+            if (selectedCol == 0) {
+                int capturedCode = input.consumeCapturedKeyboardOrMouse();
+                if (capturedCode != 0) {
+                    input.getConfig().rebindKeyboardOrMouse(targetAction, capturedCode);
+                    waitingForRebind = false;
+                    input.resetAllKeys();
+                }
+            } else {
+                XboxInput capturedXbox = input.consumeCapturedXboxInput();
+                if (capturedXbox != null) {
+                    input.getConfig().rebindXbox(targetAction, capturedXbox);
+                    waitingForRebind = false;
+                }
+            }
+            return;
+        }
+
+        if (!controlsMenuOpen) {
+            if (input.isActionJustPressed(GameAction.PAUSE) || input.isKeyJustPressed(KeyEvent.VK_ENTER)
+                    || input.getXbox().isJustPressed(XboxInput.A)) {
+                currentState = GameState.PLAYING;
+                input.resetAllKeys();
+            } else if (input.isKeyJustPressed(KeyEvent.VK_C) || input.isKeyJustPressed(KeyEvent.VK_F1)
+                    || input.getXbox().isJustPressed(XboxInput.Y)) {
+                controlsMenuOpen = true;
+            }
+            return;
+        }
+
+        // Navigasi Tabel Custom Control Mapping
+        if (input.isKeyJustPressed(KeyEvent.VK_ESCAPE) || input.getXbox().isJustPressed(XboxInput.B)
+                || input.getXbox().isJustPressed(XboxInput.START)) {
+            controlsMenuOpen = false;
+            return;
+        }
+
+        if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.LS_UP)) {
+            selectedRow = (selectedRow - 1 + actions.length) % actions.length;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
+            selectedRow = (selectedRow + 1) % actions.length;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_A) || input.isKeyJustPressed(KeyEvent.VK_LEFT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_LEFT) || input.getXbox().isJustPressed(XboxInput.LS_LEFT)) {
+            selectedCol = 0;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_D) || input.isKeyJustPressed(KeyEvent.VK_RIGHT)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_RIGHT) || input.getXbox().isJustPressed(XboxInput.LS_RIGHT)) {
+            selectedCol = 1;
+        } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.getXbox().isJustPressed(XboxInput.A)) {
+            beginRebind();
+        } else if (input.isKeyJustPressed(KeyEvent.VK_BACK_SPACE) || input.getXbox().isJustPressed(XboxInput.X)) {
+            input.getConfig().resetToIndustryDefaults();
+            input.getConfig().saveToDisk();
+        }
+    }
+
+    private void beginRebind() {
+        waitingForRebind = true;
+        if (selectedCol == 0) {
+            input.armKeyboardOrMouseCapture();
+        } else {
+            input.cancelCapture();
+        }
+    }
+
+    private void handleControlsMouseClick(int mx, int my) {
+        int panelX = 220;
+        int panelY = 74;
+        int tableStartY = panelY + 96;
+        int rowH = 42;
+        GameAction[] actions = GameAction.values();
+
+        // Cek klik baris aksi (kolom KB/Mouse atau kolom Xbox)
+        for (int i = 0; i < actions.length; i++) {
+            int ry = tableStartY + i * rowH;
+            if (my >= ry && my <= ry + rowH - 4) {
+                if (mx >= panelX + 310 && mx <= panelX + 560) {
+                    selectedRow = i;
+                    selectedCol = 0;
+                    beginRebind();
+                    return;
+                } else if (mx >= panelX + 580 && mx <= panelX + 810) {
+                    selectedRow = i;
+                    selectedCol = 1;
+                    beginRebind();
+                    return;
+                }
+            }
+        }
+
+        // Cek klik tombol bawah: Reset Defaults & Back
+        int btnY = tableStartY + actions.length * rowH + 14;
+        if (my >= btnY && my <= btnY + 36) {
+            if (mx >= panelX + 30 && mx <= panelX + 270) {
+                input.getConfig().resetToIndustryDefaults();
+                input.getConfig().saveToDisk();
+            } else if (mx >= panelX + 610 && mx <= panelX + 810) {
+                controlsMenuOpen = false;
+            }
+        }
     }
 
     @Override
@@ -156,6 +307,14 @@ public class GamePanel extends JPanel implements Runnable {
         worldManager.render(g2);
         drawHud(g2);
 
+        if (currentState == GameState.PAUSED) {
+            if (controlsMenuOpen) {
+                drawControlsOverlay(g2);
+            } else {
+                drawPauseOverlay(g2);
+            }
+        }
+
         g2.dispose();
     }
 
@@ -164,70 +323,208 @@ public class GamePanel extends JPanel implements Runnable {
         if (player == null) {
             return;
         }
+        ControlConfig cfg = input.getConfig();
+        boolean xboxConnected = input.getXbox().isConnected();
 
         // HUD Kiri Atas
-        g2.setColor(new Color(11, 18, 33, 210));
-        g2.fillRect(18, 18, 345, 134);
+        g2.setColor(new Color(11, 18, 33, 215));
+        g2.fillRect(18, 18, 360, 138);
         g2.setColor(CYAN_ACCENT);
-        g2.drawRect(18, 18, 345, 134);
+        g2.drawRect(18, 18, 360, 138);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(TEXT_LIGHT);
         g2.drawString(player.getUnitName() + " [" + player.getRoleName() + "]  |  " + currentFps + " FPS", 30, 38);
 
-        drawBar(g2, 30, 48, 215, 14, (double) player.getHp() / player.getMaxHp(),
+        drawBar(g2, 30, 48, 220, 14, (double) player.getHp() / player.getMaxHp(),
             new Color(220, 38, 38), "HP " + player.getHp() + "/" + player.getMaxHp());
-        drawBar(g2, 30, 68, 215, 11, player.getStamina() / player.getMaxStamina(),
+        drawBar(g2, 30, 68, 220, 11, player.getStamina() / player.getMaxStamina(),
             new Color(234, 179, 8), "STA " + (int) player.getStamina());
-        drawBar(g2, 30, 85, 215, 12, (double) player.getEnergy() / PlayableCharacter.MAX_ENERGY,
+        drawBar(g2, 30, 85, 220, 12, (double) player.getEnergy() / PlayableCharacter.MAX_ENERGY,
             new Color(14, 165, 233), "ENG " + player.getEnergy() + "/100");
 
         g2.setFont(new Font("Consolas", Font.BOLD, 12));
         g2.setColor(new Color(52, 211, 153));
-        g2.drawString("REPAIR KIT [Q/H]: " + player.getRepairKitCount() + "/" + player.getMaxRepairKits(), 30, 118);
+        String healKey = xboxConnected ? cfg.getXboxLabel(GameAction.HEAL) : cfg.getShortKeyboardLabel(GameAction.HEAL);
+        g2.drawString("REPAIR KIT [" + healKey + "]: " + player.getRepairKitCount() + "/" + player.getMaxRepairKits(), 30, 118);
 
         g2.setColor(new Color(125, 211, 252));
-        g2.drawString("SKILL [K]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
+        String skillKey = xboxConnected ? cfg.getXboxLabel(GameAction.SKILL) : cfg.getShortKeyboardLabel(GameAction.SKILL);
+        g2.drawString("SKILL [" + skillKey + "]: " + player.getSkillName() + " (" + player.getSkillEnergyCost() + " ENG)", 30, 138);
 
         // HUD Kanan Atas
-        g2.setColor(new Color(11, 18, 33, 210));
-        g2.fillRect(830, 18, 432, 86);
+        g2.setColor(new Color(11, 18, 33, 215));
+        g2.fillRect(770, 18, 492, 98);
         g2.setColor(new Color(71, 85, 105));
-        g2.drawRect(830, 18, 432, 86);
+        g2.drawRect(770, 18, 492, 98);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString(worldManager.getCurrentMap().getSectorName(), 846, 40);
+        g2.drawString(worldManager.getCurrentMap().getSectorName(), 786, 40);
+
+        // Badge Status Xbox Controller
+        g2.setFont(new Font("Consolas", Font.BOLD, 11));
+        g2.setColor(xboxConnected ? GREEN_XBOX : TEXT_MUTED);
+        g2.drawString(xboxConnected ? "[XBOX PAD: CONNECTED]" : "[XBOX PAD: DISCONNECTED]", 1092, 40);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
-        g2.setColor(new Color(250, 204, 21));
-        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP", 846, 62);
+        g2.setColor(AMBER_ACCENT);
+        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP", 786, 60);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 11));
+        g2.setColor(TEXT_LIGHT);
+        if (xboxConnected) {
+            g2.drawString(String.format("XBOX: [%s] Atk | [%s] Skill | [%s] Dodge | [%s] Jump | [START] Map",
+                cfg.getXboxLabel(GameAction.ATTACK), cfg.getXboxLabel(GameAction.SKILL),
+                cfg.getXboxLabel(GameAction.DODGE), cfg.getXboxLabel(GameAction.JUMP)), 786, 80);
+        } else {
+            g2.drawString(String.format("CTRL: [%s] Atk | [%s] Skill | [%s] Dodge | [F1/ESC] Remap",
+                cfg.getShortKeyboardLabel(GameAction.ATTACK), cfg.getShortKeyboardLabel(GameAction.SKILL),
+                cfg.getShortKeyboardLabel(GameAction.DODGE)), 786, 80);
+        }
+
         g2.setColor(TEXT_MUTED);
-        g2.drawString("TEST STEP 5: [1] Vanguard  [2] Arcanist  [3] Phantom", 846, 82);
-        g2.drawString("[A/D] [SPACE] [SHIFT/L] [J] Attack [K] Skill [Q/H] Heal", 846, 97);
+        g2.drawString("TEST UNIT: [1] Vanguard  [2] Arcanist  [3] Phantom  |  [W+ATK/SKILL] Anti-Air", 786, 98);
 
         if (worldManager.hasActiveNotification()) {
             String msg = worldManager.getNotificationText();
             int boxW = Math.max(460, msg.length() * 9 + 40);
             int boxX = (SCREEN_WIDTH - boxW) / 2;
             g2.setColor(new Color(11, 18, 33, 230));
-            g2.fillRect(boxX, 112, boxW, 34);
+            g2.fillRect(boxX, 124, boxW, 34);
             g2.setColor(CYAN_ACCENT);
-            g2.drawRect(boxX, 112, boxW, 34);
+            g2.drawRect(boxX, 124, boxW, 34);
             g2.setFont(new Font("Consolas", Font.BOLD, 14));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString(msg, boxX + 20, 134);
+            g2.drawString(msg, boxX + 20, 146);
+        }
+    }
+
+    private void drawPauseOverlay(Graphics2D g2) {
+        g2.setColor(new Color(0, 0, 0, 175));
+        g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+        int bx = 390;
+        int by = 220;
+        int bw = 500;
+        int bh = 250;
+
+        g2.setColor(new Color(15, 23, 42, 242));
+        g2.fillRect(bx, by, bw, bh);
+        g2.setColor(CYAN_ACCENT);
+        g2.drawRect(bx, by, bw, bh);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 28));
+        g2.setColor(RED_ACCENT);
+        g2.drawString("OPERATION PAUSED", bx + 115, by + 56);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 16));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString("[ESC / ENTER / A]   Resume Operation", bx + 80, by + 120);
+
+        g2.setColor(CYAN_ACCENT);
+        g2.drawString("[C / F1 / Y]        Custom Control Mapping", bx + 80, by + 160);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 13));
+        g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);
+        g2.drawString(input.getXbox().isConnected()
+            ? "Xbox Controller Terdeteksi & Aktif (XInput)"
+            : "Xbox Controller Tidak Terdeteksi (Hubungkan kapan saja)", bx + 80, by + 212);
+    }
+
+    private void drawControlsOverlay(Graphics2D g2) {
+        g2.setColor(new Color(0, 0, 0, 195));
+        g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+        int px = 220;
+        int py = 74;
+        int pw = 840;
+        int ph = 584;
+
+        g2.setColor(new Color(13, 21, 38, 248));
+        g2.fillRect(px, py, pw, ph);
+        g2.setColor(CYAN_ACCENT);
+        g2.drawRect(px, py, pw, ph);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 22));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString("CUSTOM CONTROL MAPPING (KEYBOARD/MOUSE & XBOX)", px + 30, py + 38);
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
+        g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);
+        g2.drawString(input.getXbox().isConnected() ? "XBOX: CONNECTED" : "XBOX: DISCONNECTED", px + 660, py + 36);
+
+        g2.setFont(new Font("Consolas", Font.PLAIN, 12));
+        g2.setColor(TEXT_MUTED);
+        g2.drawString("Pilih baris & kolom (WASD/Panah/D-Pad/Klik), tekan [ENTER/A] lalu tekan tombol baru.", px + 30, py + 62);
+
+        // Header Kolom
+        int headerY = py + 86;
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.setColor(CYAN_ACCENT);
+        g2.drawString("ACTION", px + 36, headerY);
+        g2.drawString("KEYBOARD / MOUSE", px + 320, headerY);
+        g2.drawString("XBOX CONTROLLER", px + 590, headerY);
+
+        ControlConfig cfg = input.getConfig();
+        GameAction[] actions = GameAction.values();
+        int tableStartY = py + 96;
+        int rowH = 42;
+
+        for (int i = 0; i < actions.length; i++) {
+            GameAction act = actions[i];
+            int ry = tableStartY + i * rowH;
+            boolean rowSelected = (i == selectedRow);
+
+            g2.setColor(rowSelected ? new Color(24, 38, 66) : new Color(17, 27, 48));
+            g2.fillRect(px + 26, ry, pw - 52, rowH - 4);
+
+            g2.setFont(new Font("Consolas", Font.BOLD, 14));
+            g2.setColor(rowSelected ? AMBER_ACCENT : TEXT_LIGHT);
+            g2.drawString(act.getDisplayName(), px + 36, ry + 24);
+
+            // Sel Kolom 0: Keyboard / Mouse
+            boolean kbSelected = rowSelected && selectedCol == 0;
+            boolean kbListening = kbSelected && waitingForRebind;
+            g2.setColor(kbListening ? new Color(180, 83, 9)
+                      : (kbSelected ? new Color(15, 118, 110) : new Color(30, 41, 59)));
+            g2.fillRect(px + 310, ry + 4, 250, rowH - 12);
+            g2.setColor(kbSelected ? CYAN_ACCENT : new Color(71, 85, 105));
+            g2.drawRect(px + 310, ry + 4, 250, rowH - 12);
+
+            g2.setFont(new Font("Consolas", Font.BOLD, 13));
+            g2.setColor(kbListening ? AMBER_ACCENT : TEXT_LIGHT);
+            String kbText = kbListening ? "PRESS KEY / MOUSE..." : cfg.getKeyboardLabel(act);
+            g2.drawString(kbText, px + 324, ry + 23);
+
+            // Sel Kolom 1: Xbox Controller
+            boolean xbSelected = rowSelected && selectedCol == 1;
+            boolean xbListening = xbSelected && waitingForRebind;
+            g2.setColor(xbListening ? new Color(180, 83, 9)
+                      : (xbSelected ? new Color(21, 128, 61) : new Color(30, 41, 59)));
+            g2.fillRect(px + 580, ry + 4, 230, rowH - 12);
+            g2.setColor(xbSelected ? GREEN_XBOX : new Color(71, 85, 105));
+            g2.drawRect(px + 580, ry + 4, 230, rowH - 12);
+
+            g2.setColor(xbListening ? AMBER_ACCENT : TEXT_LIGHT);
+            String xbText = xbListening ? "PRESS XBOX BUTTON..." : cfg.getXboxLabel(act);
+            g2.drawString(xbText, px + 594, ry + 23);
         }
 
-        if (currentState == GameState.PAUSED) {
-            g2.setColor(new Color(0, 0, 0, 165));
-            g2.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-            g2.setFont(new Font("Consolas", Font.BOLD, 30));
-            g2.setColor(RED_ACCENT);
-            g2.drawString("OPERATION PAUSED  —  [ESC] Resume", 365, 365);
-        }
+        // Tombol Bawah
+        int btnY = tableStartY + actions.length * rowH + 14;
+        g2.setColor(new Color(30, 41, 59));
+        g2.fillRect(px + 30, btnY, 240, 36);
+        g2.setColor(AMBER_ACCENT);
+        g2.drawRect(px + 30, btnY, 240, 36);
+        g2.setFont(new Font("Consolas", Font.BOLD, 13));
+        g2.drawString("[BACKSPACE / X] Reset Default", px + 44, btnY + 22);
+
+        g2.setColor(new Color(30, 41, 59));
+        g2.fillRect(px + 610, btnY, 200, 36);
+        g2.setColor(CYAN_ACCENT);
+        g2.drawRect(px + 610, btnY, 200, 36);
+        g2.drawString("[ESC / B] Back", px + 654, btnY + 22);
     }
 
     private void drawBar(Graphics2D g2, int x, int y, int w, int h, double ratio, Color fill, String label) {

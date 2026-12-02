@@ -34,7 +34,6 @@ public class Projectile extends Entity {
     private final Color glowColor;
     private final Color coreColor;
 
-    // Mencegah serangan piercing melukai target yang sama berulang kali di 60 FPS
     private final Set<Object> hitTargets = new HashSet<>();
 
     public Projectile(Type type, double x, double y, double width, double height,
@@ -59,13 +58,23 @@ public class Projectile extends Entity {
         this.coreColor = coreColor;
     }
 
-    // --- Factory Methods untuk Skill Pemain & Serangan Musuh/Boss ---
-
     public static Projectile createArcanistBolt(double x, double y, boolean facingRight, int damage, int energyGain) {
-        double speed = facingRight ? 780.0 : -780.0;
-        double kb = facingRight ? 180.0 : -180.0;
+        return createArcanistBolt(x, y, facingRight ? 1.0 : -1.0, 0.0, damage, energyGain);
+    }
+
+    public static Projectile createArcanistBolt(double x, double y, double dirX, double dirY, int damage, int energyGain) {
+        double len = Math.hypot(dirX, dirY);
+        double nx = (len > 0.001) ? (dirX / len) : 1.0;
+        double ny = (len > 0.001) ? (dirY / len) : 0.0;
+        double speed = 820.0;
+        double kb = Math.abs(nx) < 0.15 ? 0.0 : (nx >= 0 ? 180.0 : -180.0);
+
+        boolean mostlyVertical = Math.abs(ny) > Math.abs(nx) * 1.4;
+        double bw = mostlyVertical ? 10.0 : (Math.abs(ny) > 0.25 ? 14.0 : 22.0);
+        double bh = mostlyVertical ? 22.0 : (Math.abs(ny) > 0.25 ? 14.0 : 8.0);
+
         return new Projectile(
-            Type.BOLT, x, y, 22, 8, speed, 0.0,
+            Type.BOLT, x, y, bw, bh, nx * speed, ny * speed,
             true, damage, kb, energyGain, false, false, 1.35,
             new Color(56, 189, 248), new Color(224, 242, 254)
         );
@@ -84,6 +93,18 @@ public class Projectile extends Entity {
         );
         beam.setFacingRight(facingRight);
         return beam;
+    }
+
+    public static Projectile createVerticalChargedBeam(double centerX, double originY, int damage) {
+        double beamWidth = 34.0;
+        double beamHeight = 420.0;
+        double bx = centerX - beamWidth * 0.5;
+        double by = originY - beamHeight;
+        return new Projectile(
+            Type.CHARGED_BEAM, bx, by, beamWidth, beamHeight, 0.0, 0.0,
+            true, damage, 0.0, 0, true, true, 0.28,
+            new Color(14, 165, 233), new Color(240, 249, 255)
+        );
     }
 
     public static Projectile createEnemyBolt(double x, double y, double vx, double vy, int damage, Color glow) {
@@ -135,7 +156,7 @@ public class Projectile extends Entity {
             return;
         }
         if (!ignorePlatforms) {
-            if (x + width < -40 || x > mapWidth + 40) {
+            if (x + width < -40 || x > mapWidth + 40 || y + height < -120 || y > 900) {
                 active = false;
                 return;
             }
@@ -173,25 +194,45 @@ public class Projectile extends Entity {
         double lifeRatio = Math.max(0.0, Math.min(1.0, lifeTimer / maxLife));
 
         if (type == Type.CHARGED_BEAM || type == Type.SWEEPING_LASER) {
-            int outerH = (int) Math.max(6, Math.round((sh + 14) * (0.45 + 0.55 * lifeRatio)));
-            int coreH = (int) Math.max(4, Math.round((sh * 0.55) * lifeRatio));
-            int cy = sy + sh / 2;
+            boolean vertical = sh > sw;
+            if (vertical) {
+                int outerW = (int) Math.max(8, Math.round((sw + 14) * (0.45 + 0.55 * lifeRatio)));
+                int coreW = (int) Math.max(4, Math.round((sw * 0.55) * lifeRatio));
+                int cx = sx + sw / 2;
 
-            g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
-                (int) (135 * lifeRatio)));
-            g2.fillRect(sx, cy - outerH / 2, sw, outerH);
+                g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
+                    (int) (135 * lifeRatio)));
+                g2.fillRect(cx - outerW / 2, sy, outerW, sh);
 
-            g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
-                (int) (235 * lifeRatio)));
-            g2.fillRect(sx, cy - Math.max(4, outerH / 3), sw, Math.max(8, (outerH * 2) / 3));
+                g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
+                    (int) (235 * lifeRatio)));
+                g2.fillRect(cx - Math.max(4, outerW / 3), sy, Math.max(8, (outerW * 2) / 3), sh);
 
-            g2.setColor(new Color(coreColor.getRed(), coreColor.getGreen(), coreColor.getBlue(),
-                (int) (255 * lifeRatio)));
-            g2.fillRect(sx, cy - coreH / 2, sw, coreH);
+                g2.setColor(new Color(coreColor.getRed(), coreColor.getGreen(), coreColor.getBlue(),
+                    (int) (255 * lifeRatio)));
+                g2.fillRect(cx - coreW / 2, sy, coreW, sh);
 
-            // Kilatan ujung muzzle di titik tembak
-            int muzzleX = facingRight ? sx - 6 : (sx + sw - 12);
-            g2.fillRect(muzzleX, cy - outerH / 2 - 4, 18, outerH + 8);
+                g2.fillRect(cx - outerW / 2 - 4, sy + sh - 14, outerW + 8, 18);
+            } else {
+                int outerH = (int) Math.max(6, Math.round((sh + 14) * (0.45 + 0.55 * lifeRatio)));
+                int coreH = (int) Math.max(4, Math.round((sh * 0.55) * lifeRatio));
+                int cy = sy + sh / 2;
+
+                g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
+                    (int) (135 * lifeRatio)));
+                g2.fillRect(sx, cy - outerH / 2, sw, outerH);
+
+                g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(),
+                    (int) (235 * lifeRatio)));
+                g2.fillRect(sx, cy - Math.max(4, outerH / 3), sw, Math.max(8, (outerH * 2) / 3));
+
+                g2.setColor(new Color(coreColor.getRed(), coreColor.getGreen(), coreColor.getBlue(),
+                    (int) (255 * lifeRatio)));
+                g2.fillRect(sx, cy - coreH / 2, sw, coreH);
+
+                int muzzleX = facingRight ? sx - 6 : (sx + sw - 12);
+                g2.fillRect(muzzleX, cy - outerH / 2 - 4, 18, outerH + 8);
+            }
         } else if (type == Type.SHOCKWAVE) {
             g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), 145));
             g2.fillRect(sx - 4, sy - 4, sw + 8, sh + 4);
@@ -200,10 +241,14 @@ public class Projectile extends Entity {
             g2.setColor(coreColor);
             g2.fillRect(sx + 8, sy + 6, Math.max(6, sw - 16), Math.max(6, sh - 12));
         } else {
-            // Proyektil energi cepat dengan efek ekor (trail)
-            g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), 95));
-            int trailX = vx >= 0 ? (sx - 12) : (sx + sw);
-            g2.fillRect(trailX, sy + 1, 12, Math.max(4, sh - 2));
+            // Ekor proyektil mengikuti arah gerak (mendukung tembakan horizontal, diagonal, & vertikal)
+            double speed = Math.hypot(vx, vy);
+            if (speed > 1.0) {
+                int tx = (int) Math.round(sx - (vx / speed) * 14.0);
+                int ty = (int) Math.round(sy - (vy / speed) * 14.0);
+                g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), 100));
+                g2.fillRect(tx, ty, sw, sh);
+            }
 
             g2.setColor(new Color(glowColor.getRed(), glowColor.getGreen(), glowColor.getBlue(), 180));
             g2.fillRect(sx - 2, sy - 2, sw + 4, sh + 4);
@@ -212,7 +257,7 @@ public class Projectile extends Entity {
             g2.fillRect(sx, sy, sw, sh);
 
             g2.setColor(coreColor);
-            g2.fillRect(sx + 3, sy + 2, Math.max(4, sw - 6), Math.max(2, sh - 4));
+            g2.fillRect(sx + 2, sy + 2, Math.max(4, sw - 4), Math.max(2, sh - 4));
         }
     }
 

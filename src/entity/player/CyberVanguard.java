@@ -6,7 +6,7 @@ public class CyberVanguard extends PlayableCharacter {
 
     private static final int BASE_HP = 140;
     private static final double BASE_STAMINA = 100.0;
-    private static final double BASE_SPEED = 3.6;
+    private static final double BASE_SPEED = 3.7;
     private static final int BASE_ATK = 24;
 
     private static final int ENERGY_GAIN_PER_HIT = 15;
@@ -30,18 +30,26 @@ public class CyberVanguard extends PlayableCharacter {
     public int getSkillEnergyCost() { return SHIELD_ENERGY_COST; }
 
     @Override
-    protected void performBasicAttack() {
-        // Tebasan plasma greatsword berat: jangkauan lebar, knockback kuat, +15 Energi/hit
-        triggerMeleeAttack(
-            68.0, 44.0, 0.16, 0.25, 0.42,
-            getAttackDamage(), 340.0, ENERGY_GAIN_PER_HIT,
-            new Color(56, 189, 248)
-        );
+    protected void performBasicAttack(boolean aimUp) {
+        if (aimUp) {
+            // Anti-Air Plasma Uppercut (W + J): jangkauan tinggi menyapu musuh terbang
+            triggerMeleeAttack(
+                76.0, 74.0, 0.15, 0.17, 0.32,
+                getAttackDamage(), 260.0, ENERGY_GAIN_PER_HIT,
+                new Color(56, 189, 248), true, 0.0
+            );
+        } else {
+            // Tebasan plasma greatsword berat: cepat, knockback kuat, bisa di-dodge-cancel
+            triggerMeleeAttack(
+                74.0, 48.0, 0.15, 0.17, 0.34,
+                getAttackDamage(), 340.0, ENERGY_GAIN_PER_HIT,
+                new Color(56, 189, 248), false, 120.0
+            );
+        }
     }
 
     @Override
-    protected void useActiveSkill() {
-        // Energy Shield: meredam 80% damage selama 2,5 detik (biaya 40 Energi)
+    protected void useActiveSkill(boolean aimUp) {
         if (shieldTimer > 0.0) {
             return;
         }

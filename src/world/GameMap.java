@@ -3,6 +3,7 @@ package world;
 import core.Camera;
 import entity.Hazard;
 import entity.Interactable;
+import entity.enemy.Enemy;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -27,8 +28,8 @@ public class GameMap {
     private final List<Platform> platforms = new ArrayList<>();
     private final List<Hazard> hazards = new ArrayList<>();
     private final List<Interactable> interactables = new ArrayList<>();
+    private final List<Enemy> enemies = new ArrayList<>();
 
-    // Koneksi portal dua arah (backtracking)
     private int leftTargetMapId = -1;
     private int rightTargetMapId = -1;
 
@@ -52,16 +53,15 @@ public class GameMap {
         this.skylineAccent = skylineAccent;
     }
 
-    public void addPlatform(Platform platform) {
-        platforms.add(platform);
-    }
+    public void addPlatform(Platform platform) { platforms.add(platform); }
+    public void addHazard(Hazard hazard) { hazards.add(hazard); }
+    public void addInteractable(Interactable interactable) { interactables.add(interactable); }
+    public void addEnemy(Enemy enemy) { enemies.add(enemy); }
 
-    public void addHazard(Hazard hazard) {
-        hazards.add(hazard);
-    }
-
-    public void addInteractable(Interactable interactable) {
-        interactables.add(interactable);
+    public void resetEnemies() {
+        for (Enemy enemy : enemies) {
+            enemy.resetToSpawn();
+        }
     }
 
     public void configureLeftPortal(int targetMapId, double spawnX, double spawnY, double portalY) {
@@ -98,19 +98,16 @@ public class GameMap {
         int vw = camera.getViewportWidth();
         int vh = camera.getViewportHeight();
 
-        // Langit gradien futuristik Stratos-01
         GradientPaint sky = new GradientPaint(0, 0, skyTopColor, 0, vh, skyBottomColor);
         g2.setPaint(sky);
         g2.fillRect(0, 0, vw, vh);
 
-        // Layer Parallax 1: Siluet gedung jauh kota melayang
         double camX = camera.getX();
         int farOffset = (int) -(camX * 0.18) % 240;
         g2.setColor(new Color(15, 24, 44, 180));
         for (int bx = farOffset - 240; bx < vw + 240; bx += 240) {
             g2.fillRect(bx + 10, 210, 82, 420);
             g2.fillRect(bx + 110, 150, 110, 480);
-            // Garis jendela neon tipis
             g2.setColor(new Color(skylineAccent.getRed(), skylineAccent.getGreen(), skylineAccent.getBlue(), 45));
             for (int wy = 180; wy < 540; wy += 28) {
                 g2.fillRect(bx + 124, wy, 82, 3);
@@ -118,7 +115,6 @@ public class GameMap {
             g2.setColor(new Color(15, 24, 44, 180));
         }
 
-        // Layer Parallax 2: Menara tengah & cahaya batas awan bawah
         int midOffset = (int) -(camX * 0.35) % 320;
         g2.setColor(new Color(20, 32, 56, 200));
         for (int mx = midOffset - 320; mx < vw + 320; mx += 320) {
@@ -130,14 +126,12 @@ public class GameMap {
             g2.setColor(new Color(20, 32, 56, 200));
         }
 
-        // Grid atmosferik tipis
         g2.setColor(new Color(skylineAccent.getRed(), skylineAccent.getGreen(), skylineAccent.getBlue(), 16));
         int gridOffset = (int) -(camX * 0.5) % 64;
         for (int gx = gridOffset; gx < vw; gx += 64) {
             g2.drawLine(gx, 0, gx, vh);
         }
 
-        // Kabut kedalaman jurang langit di bagian bawah layar
         GradientPaint abyss = new GradientPaint(
             0, vh - 95, new Color(skyBottomColor.getRed(), skyBottomColor.getGreen(), skyBottomColor.getBlue(), 0),
             0, vh, new Color(6, 10, 20, 225)
@@ -147,7 +141,6 @@ public class GameMap {
     }
 
     public void renderWorld(Graphics2D g2, Camera camera) {
-        // Render gerbang portal transisi kiri & kanan
         if (leftTargetMapId > 0) {
             drawPortalMarker(g2, camera, 0, leftPortalY, "<- SEKTOR " + leftTargetMapId, true);
         }
@@ -162,6 +155,12 @@ public class GameMap {
         for (Hazard hazard : hazards) {
             if (hazard instanceof LaserTrap) {
                 ((LaserTrap) hazard).render(g2, camera);
+            }
+        }
+
+        for (Enemy enemy : enemies) {
+            if (enemy.isAlive()) {
+                enemy.render(g2, camera);
             }
         }
     }
@@ -194,6 +193,7 @@ public class GameMap {
     public List<Platform> getPlatforms() { return platforms; }
     public List<Hazard> getHazards() { return hazards; }
     public List<Interactable> getInteractables() { return interactables; }
+    public List<Enemy> getEnemies() { return enemies; }
 
     public int getLeftTargetMapId() { return leftTargetMapId; }
     public int getRightTargetMapId() { return rightTargetMapId; }
