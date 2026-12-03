@@ -439,6 +439,10 @@ public class WorldManager implements WorldContext {
             new Color(48, 26, 40), new Color(250, 204, 21), new Color(118, 56, 78)).setOneWay(true);
         m.addPlatform(rightLedge);
 
+        Checkpoint cp4 = new Checkpoint(4, "Uplink Node #4", 118, 580);
+        allCheckpoints.add(cp4);
+        m.addInteractable(cp4);
+
         map4FogGate = new FogGate(260, 0, 28, 580);
         m.addPlatform(map4FogGate);
         m.addInteractable(map4FogGate);
