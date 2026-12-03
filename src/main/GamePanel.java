@@ -2,6 +2,7 @@ package main;
 
 import core.Camera;
 import core.ControlConfig;
+import core.Difficulty;
 import core.DisplayManager;
 import core.ScreenMode;
 import core.GameAction;
@@ -65,8 +66,10 @@ public class GamePanel extends JPanel implements Runnable {
     private double renderOffsetY = 0.0;
 
     // State Main Menu, Character Select, & Prologue
-    private int mainMenuSelected = 0; // 0: Start, 1: Controls, 2: Exit
+    private int mainMenuSelected = 0; // 0: Start, 1: Controls, 2: Display, 3: Exit
     private int selectedUnitIndex = 0; // 0: Vanguard, 1: Arcanist, 2: Phantom
+    private Difficulty selectedDifficulty = Difficulty.NORMAL;
+    private boolean charSelectDifficultyFocused = false;
     private int prologueSlideIndex = 0;
     private double prologueCharProgress = 0.0;
 
@@ -342,13 +345,39 @@ public class GamePanel extends JPanel implements Runnable {
             return;
         }
 
+        // Toggle fokus antara kartu Unit dan bilah Difficulty
+        if (input.isKeyJustPressed(KeyEvent.VK_W) || input.isKeyJustPressed(KeyEvent.VK_UP)
+                || input.isKeyJustPressed(KeyEvent.VK_S) || input.isKeyJustPressed(KeyEvent.VK_DOWN)
+                || input.getXbox().isJustPressed(XboxInput.DPAD_UP) || input.getXbox().isJustPressed(XboxInput.DPAD_DOWN)
+                || input.getXbox().isJustPressed(XboxInput.LS_UP) || input.getXbox().isJustPressed(XboxInput.LS_DOWN)) {
+            charSelectDifficultyFocused = !charSelectDifficultyFocused;
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+        }
+
+        // Shortcut cepat ganti Difficulty kapan saja: [Q/E] atau [LB/RB]
+        if (input.isKeyJustPressed(KeyEvent.VK_Q) || input.getXbox().isJustPressed(XboxInput.LB)) {
+            selectedDifficulty = selectedDifficulty.previous();
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+        } else if (input.isKeyJustPressed(KeyEvent.VK_E) || input.getXbox().isJustPressed(XboxInput.RB)) {
+            selectedDifficulty = selectedDifficulty.next();
+            SoundManager.getInstance().play(Sfx.UI_MOVE);
+        }
+
         if (input.isKeyJustPressed(KeyEvent.VK_A) || input.isKeyJustPressed(KeyEvent.VK_LEFT)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_LEFT) || input.getXbox().isJustPressed(XboxInput.LS_LEFT)) {
-            selectedUnitIndex = (selectedUnitIndex + 2) % 3;
+            if (charSelectDifficultyFocused) {
+                selectedDifficulty = selectedDifficulty.previous();
+            } else {
+                selectedUnitIndex = (selectedUnitIndex + 2) % 3;
+            }
             SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_D) || input.isKeyJustPressed(KeyEvent.VK_RIGHT)
                 || input.getXbox().isJustPressed(XboxInput.DPAD_RIGHT) || input.getXbox().isJustPressed(XboxInput.LS_RIGHT)) {
-            selectedUnitIndex = (selectedUnitIndex + 1) % 3;
+            if (charSelectDifficultyFocused) {
+                selectedDifficulty = selectedDifficulty.next();
+            } else {
+                selectedUnitIndex = (selectedUnitIndex + 1) % 3;
+            }
             SoundManager.getInstance().play(Sfx.UI_MOVE);
         } else if (input.isKeyJustPressed(KeyEvent.VK_ENTER) || input.isKeyJustPressed(KeyEvent.VK_SPACE)
                 || input.getXbox().isJustPressed(XboxInput.A)) {
@@ -397,7 +426,7 @@ public class GamePanel extends JPanel implements Runnable {
     }
 
     private void launchOperationFromPrologue() {
-        worldManager.startNewOperation(selectedUnitIndex);
+        worldManager.startNewOperation(selectedUnitIndex, selectedDifficulty);
         lastTrackedBoss = null;
         bossTrailRatio = 1.0;
         currentState = GameState.PLAYING;
@@ -719,20 +748,33 @@ public class GamePanel extends JPanel implements Runnable {
                 break;
 
             case CHAR_SELECT:
+                // Klik kartu Unit Android
                 for (int i = 0; i < 3; i++) {
                     int cx = 94 + i * 376;
-                    if (mx >= cx && mx <= cx + 340 && my >= 148 && my <= 568) {
-                        if (selectedUnitIndex == i) {
-                            beginPrologue();
-                        } else {
-                            selectedUnitIndex = i;
-                        }
+                    if (mx >= cx && mx <= cx + 340 && my >= 92 && my <= 490) {
+                        selectedUnitIndex = i;
+                        charSelectDifficultyFocused = false;
+                        SoundManager.getInstance().play(Sfx.UI_MOVE);
                         return;
                     }
                 }
-                if (mx >= 460 && mx <= 820 && my >= 602 && my <= 650) {
+                // Klik salah satu dari 6 pill Difficulty
+                Difficulty[] allDiffs = Difficulty.values();
+                for (int i = 0; i < allDiffs.length; i++) {
+                    int px = 110 + i * 179;
+                    if (mx >= px && mx <= px + 166 && my >= 532 && my <= 564) {
+                        selectedDifficulty = allDiffs[i];
+                        charSelectDifficultyFocused = true;
+                        SoundManager.getInstance().play(Sfx.UI_MOVE);
+                        return;
+                    }
+                }
+                // Klik tombol Deploy atau Kembali
+                if (mx >= 390 && mx <= 890 && my >= 612 && my <= 660) {
+                    SoundManager.getInstance().play(Sfx.UI_CONFIRM);
                     beginPrologue();
-                } else if (mx >= 94 && mx <= 264 && my >= 602 && my <= 650) {
+                } else if (mx >= 94 && mx <= 264 && my >= 612 && my <= 660) {
+                    SoundManager.getInstance().play(Sfx.UI_MOVE);
                     currentState = GameState.MAIN_MENU;
                     input.resetAllKeys();
                 }
@@ -927,7 +969,8 @@ public class GamePanel extends JPanel implements Runnable {
         }
 
         if (currentState == GameState.CHAR_SELECT) {
-            menuRenderer.renderCharSelect(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer, selectedUnitIndex);
+            menuRenderer.renderCharSelect(g2, SCREEN_WIDTH, SCREEN_HEIGHT, uiAnimTimer,
+                selectedUnitIndex, selectedDifficulty, charSelectDifficultyFocused);
             g2.dispose();
             return;
         }
@@ -1015,8 +1058,9 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setColor(new Color(254, 202, 202, 120));
         g2.fillRect(bx, by, fillW, 4);
+        int phaseMarkerX = bx + (int) Math.round(barW * boss.getPhase2ThresholdRatio()) - 1;
         g2.setColor(new Color(250, 204, 21, 195));
-        g2.fillRect(bx + barW / 2 - 1, by, 2, barH);
+        g2.fillRect(phaseMarkerX, by, 2, barH);
 
         g2.setColor(new Color(248, 113, 113));
         g2.drawRect(bx, by, barW - 1, barH - 1);
@@ -1054,7 +1098,9 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 16));
         g2.setColor(new Color(250, 204, 21, titleAlpha));
-        g2.drawString("//  NEURAL UPLINK SEVERED  —  UNIT OFFLINE  //", 424, 326);
+        String subDead = "//  NEURAL UPLINK SEVERED  —  DIFFICULTY: " + worldManager.getCurrentDifficulty().getDisplayName() + "  //";
+        int sdW = g2.getFontMetrics().stringWidth(subDead);
+        g2.drawString(subDead, (SCREEN_WIDTH - sdW) / 2, 326);
 
         // Informasi penyebab kematian & status Data Core SP
         g2.setFont(new Font("Consolas", Font.PLAIN, 15));
@@ -1140,7 +1186,8 @@ public class GamePanel extends JPanel implements Runnable {
         if (player != null) {
             g2.setFont(new Font("Consolas", Font.PLAIN, 14));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString("Unit Android     : " + player.getUnitName() + " [" + player.getRoleName() + "]", px + 84, py + 278);
+            g2.drawString("Unit / Mode      : " + player.getUnitName() + " [" + player.getRoleName() + "]  |  "
+                + worldManager.getCurrentDifficulty().getDisplayName(), px + 84, py + 278);
             g2.drawString("Statistik Akhir  : Max HP " + player.getMaxHp() + " (Lv" + player.getHpUpgradeLv()
                 + ")  |  ATK " + player.getAttackDamage() + " (Lv" + player.getAtkUpgradeLv()
                 + ")  |  Kit Cap " + player.getMaxRepairKits(), px + 84, py + 306);
@@ -1235,8 +1282,15 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 13));
         g2.setColor(AMBER_ACCENT);
-        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP   (HP Lv" + player.getHpUpgradeLv()
-            + " | ATK Lv" + player.getAtkUpgradeLv() + ")", 786, 60);
+        g2.drawString("SKILL POINTS: " + player.getSkillPoints() + " SP (HP" + player.getHpUpgradeLv()
+            + "/ATK" + player.getAtkUpgradeLv() + ")", 786, 60);
+
+        Difficulty diff = worldManager.getCurrentDifficulty();
+        String diffBadge = "[" + diff.getDisplayName() + "]";
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
+        g2.setColor(diff.getBadgeColor());
+        int diffW = g2.getFontMetrics().stringWidth(diffBadge);
+        g2.drawString(diffBadge, 1250 - diffW, 60);
 
         g2.setFont(new Font("Consolas", Font.BOLD, 12));
         g2.setColor(TEXT_LIGHT);
@@ -1437,9 +1491,13 @@ public class GamePanel extends JPanel implements Runnable {
 
         g2.setFont(new Font("Consolas", Font.BOLD, 12));
         SoundManager sm = SoundManager.getInstance();
-        g2.setColor(sm.isMuted() ? RED_ACCENT : CYAN_ACCENT);
-        g2.drawString("[F2] Audio: " + (sm.isMuted() ? "MUTED" : "ON")
-            + "   |   [F3] BGM: " + (sm.isBgmEnabled() ? "ON" : "OFF"), bx + 98, by + 328);
+        Difficulty curDiff = worldManager.getCurrentDifficulty();
+        g2.setColor(curDiff.getBadgeColor());
+        String diffInfo = "DIFFICULTY: " + curDiff.getDisplayName()
+            + "  |  [F2] Audio: " + (sm.isMuted() ? "MUTE" : "ON")
+            + "  |  [F3] BGM: " + (sm.isBgmEnabled() ? "ON" : "OFF");
+        int diW = g2.getFontMetrics().stringWidth(diffInfo);
+        g2.drawString(diffInfo, bx + (bw - diW) / 2, by + 328);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 12));
         g2.setColor(input.getXbox().isConnected() ? GREEN_XBOX : TEXT_MUTED);

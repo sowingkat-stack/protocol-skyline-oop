@@ -131,6 +131,8 @@ public class WorldManager implements WorldContext {
     private String transitionSubtitle = "";
     private Color transitionAccent = new Color(45, 212, 191);
 
+    private Difficulty currentDifficulty = Difficulty.NORMAL;
+
     private double portalCooldown = 0.0;
     private double hitstopTimer = 0.0;
 
@@ -151,6 +153,12 @@ public class WorldManager implements WorldContext {
     }
 
     public void startNewOperation(int unitIndex) {
+        startNewOperation(unitIndex, this.currentDifficulty);
+    }
+
+    public void startNewOperation(int unitIndex, Difficulty difficulty) {
+        this.currentDifficulty = (difficulty != null) ? difficulty : Difficulty.NORMAL;
+
         map1GateUnlocked = false;
         map3ShortcutUnlocked = false;
         wardenDefeated = false;
@@ -171,6 +179,9 @@ public class WorldManager implements WorldContext {
 
         checkpointMapId = 1;
         buildAllFourMaps();
+        for (GameMap m : maps.values()) {
+            m.applyDifficulty(this.currentDifficulty);
+        }
         syncActiveCheckpointVisuals();
 
         PlayableCharacter freshUnit;
@@ -179,6 +190,7 @@ public class WorldManager implements WorldContext {
             case 2: freshUnit = new NeonPhantom(checkpointSpawnX, checkpointSpawnY); break;
             default: freshUnit = new CyberVanguard(checkpointSpawnX, checkpointSpawnY); break;
         }
+        freshUnit.setDifficulty(this.currentDifficulty);
         setPlayer(freshUnit);
         startIntroTitleCard(maps.get(1));
     }
@@ -187,8 +199,12 @@ public class WorldManager implements WorldContext {
         int currentUnitIndex = 0;
         if (player instanceof TechnoArcanist) currentUnitIndex = 1;
         else if (player instanceof NeonPhantom) currentUnitIndex = 2;
-        startNewOperation(currentUnitIndex);
-        showNotification("OPERASI PROTOCOL: SKYLINE DIMULAI ULANG");
+        startNewOperation(currentUnitIndex, this.currentDifficulty);
+        showNotification("OPERASI DIMULAI ULANG [" + currentDifficulty.getDisplayName() + "]");
+    }
+
+    public Difficulty getCurrentDifficulty() {
+        return currentDifficulty;
     }
 
     public String getCurrentObjectiveText() {

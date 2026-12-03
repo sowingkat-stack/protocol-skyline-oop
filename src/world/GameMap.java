@@ -1,6 +1,7 @@
 package world;
 
 import core.Camera;
+import core.Difficulty;
 import entity.Hazard;
 import entity.Interactable;
 import entity.enemy.Enemy;
@@ -83,6 +84,17 @@ public class GameMap {
     public void addGate(SecurityGate gate) {
         platforms.add(gate);
         interactables.add(gate);
+    }
+
+    public void applyDifficulty(Difficulty difficulty) {
+        for (Enemy enemy : enemies) {
+            enemy.applyDifficulty(difficulty);
+        }
+        for (Hazard hazard : hazards) {
+            if (hazard instanceof LaserTrap) {
+                ((LaserTrap) hazard).applyDifficulty(difficulty);
+            }
+        }
     }
 
     public void resetEnemies() {

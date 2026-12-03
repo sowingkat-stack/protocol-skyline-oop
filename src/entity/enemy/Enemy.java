@@ -1,6 +1,7 @@
 package entity.enemy;
 
 import core.Camera;
+import core.Difficulty;
 import core.SoundManager;
 import core.SoundManager.Sfx;
 import entity.Damageable;
@@ -33,10 +34,15 @@ public abstract class Enemy extends Entity implements Damageable {
     protected final double spawnX;
     protected final double spawnY;
 
+    protected final int baseMaxHp;
+    protected final int baseSkillPointReward;
+
     protected int maxHp;
     protected int hp;
-    protected final int skillPointReward;
+    protected int skillPointReward;
     protected boolean rewardClaimed = false;
+
+    protected Difficulty difficulty = Difficulty.VERY_EASY;
 
     protected AIState aiState = AIState.PATROL;
     protected double stateTimer = 0.0;
@@ -45,26 +51,60 @@ public abstract class Enemy extends Entity implements Damageable {
     protected double knockbackLockTimer = 0.0;
     protected boolean knockbackImmune = false;
 
-    // Anti multi-hit dari 1 ayunan pemain + pelacak eksekusi skill
     private int lastHitByPlayerAttackId = -1;
     private boolean lastHitWasSkill = false;
 
-    // Hitbox serangan melee musuh (1 serangan = maksimal 1x melukai pemain)
     protected Rectangle2D.Double activeAttackHitbox = null;
     protected int activeAttackDamage = 0;
     protected double activeAttackKnockback = 0.0;
     protected boolean playerHitThisAttack = false;
 
-    // Antrean proyektil yang ditembakkan musuh
     private final List<Projectile> pendingProjectiles = new ArrayList<>();
 
     public Enemy(double x, double y, double width, double height, int maxHp, int skillPointReward) {
         super(x, y, width, height);
         this.spawnX = x;
         this.spawnY = y;
+        this.baseMaxHp = maxHp;
+        this.baseSkillPointReward = skillPointReward;
         this.maxHp = maxHp;
         this.hp = maxHp;
         this.skillPointReward = skillPointReward;
+    }
+
+    public void applyDifficulty(Difficulty difficulty) {
+        this.difficulty = (difficulty != null) ? difficulty : Difficulty.VERY_EASY;
+        this.maxHp = this.difficulty.scaleHp(baseMaxHp);
+        this.hp = this.maxHp;
+        this.skillPointReward = this.difficulty.scaleSp(baseSkillPointReward);
+        onDifficultyApplied();
+    }
+
+    protected void onDifficultyApplied() {}
+
+    protected int scaledDamage(int baseDmg) { return difficulty.scaleDamage(baseDmg); }
+    protected double scaledTelegraph(double baseSec) { return difficulty.scaleTelegraph(baseSec); }
+    protected double scaledRecovery(double baseSec) { return difficulty.scaleRecovery(baseSec); }
+    protected double scaledProjSpeed(double baseSpeed) { return difficulty.scaleProjSpeed(baseSpeed); }
+    protected double scaledMoveSpeed(double baseSpeed) { return difficulty.scaleMoveSpeed(baseSpeed); }
+
+    /**
+     * AI Predictive Aiming: mengantisipasi kecepatan gerak & lompatan pemain pada difficulty Normal+.
+     */
+    protected double[] computePredictedAim(double originX, double originY, PlayableCharacter player, double projSpeed) {
+        double dx = player.getCenterX() - originX;
+        double dy = player.getCenterY() - originY;
+        double dist = Math.max(1.0, Math.hypot(dx, dy));
+        double lead = difficulty.getLeadFactor();
+        if (lead > 0.0 && projSpeed > 1.0) {
+            double flightTime = Math.min(0.65, dist / projSpeed);
+            double targetX = player.getCenterX() + player.getVx() * flightTime * lead;
+            double targetY = player.getCenterY() + player.getVy() * flightTime * lead * 0.50;
+            dx = targetX - originX;
+            dy = targetY - originY;
+            dist = Math.max(1.0, Math.hypot(dx, dy));
+        }
+        return new double[] { dx / dist, dy / dist };
     }
 
     public abstract String getEnemyName();
@@ -86,7 +126,6 @@ public abstract class Enemy extends Entity implements Damageable {
     }
 
     protected void resolveGroundPhysics(double dt, List<Platform> platforms, double mapWidth, double pitKillY) {
-        // Sumbu X
         x += vx * dt;
         if (x < 0.0) {
             x = 0.0;
@@ -112,7 +151,6 @@ public abstract class Enemy extends Entity implements Damageable {
             }
         }
 
-        // Sumbu Y
         vy = Math.min(MAX_FALL_SPEED, vy + GRAVITY * dt);
         double prevBottom = y + height;
         y += vy * dt;
@@ -220,9 +258,11 @@ public abstract class Enemy extends Entity implements Damageable {
         hitFlashTimer = HIT_FLASH_DURATION;
 
         if (!knockbackImmune) {
-            vx = knockbackX;
-            vy = Math.min(vy, -130.0);
-            knockbackLockTimer = 0.14;
+            // Pada Hard+, musuh standar lebih tahan terpental saat sedang menyerang
+            double kbScale = (aiState == AIState.ATTACK && difficulty.getAiTier() >= 3) ? 0.35 : 1.0;
+            vx = knockbackX * kbScale;
+            vy = Math.min(vy, -130.0 * kbScale);
+            knockbackLockTimer = (difficulty.getAiTier() >= 4) ? 0.08 : 0.14;
         }
 
         if (hp <= 0) {
@@ -255,16 +295,14 @@ public abstract class Enemy extends Entity implements Damageable {
         int sy = camera.worldToScreenY(y);
         int sw = (int) Math.round(width);
 
-        // Indikator TELEGRAPH (peringatan Soulslike sebelum serangan keluar)
         if (aiState == AIState.TELEGRAPH) {
             g2.setFont(new Font("Consolas", Font.BOLD, 16));
             g2.setColor(new Color(250, 204, 21));
             g2.drawString("!", sx + sw / 2 - 4, sy - 16);
         }
 
-        // HP bar mini (selalu muncul saat rusak atau sedang bertarung)
         if (hp < maxHp || aiState != AIState.PATROL) {
-            int barW = Math.max(38, sw + 6);
+            int barW = Math.max(40, sw + 8);
             int barX = sx + (sw - barW) / 2;
             int barY = sy - 11;
             double ratio = Math.max(0.0, Math.min(1.0, (double) hp / maxHp));

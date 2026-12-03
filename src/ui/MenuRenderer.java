@@ -1,5 +1,6 @@
 package ui;
 
+import core.Difficulty;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.GradientPaint;
@@ -188,22 +189,23 @@ public class MenuRenderer {
         g2.drawString(xboxConnected ? "XBOX CONTROLLER: CONNECTED" : "XBOX CONTROLLER: DISCONNECTED", width - 270, height - 18);
     }
 
-    public void renderCharSelect(Graphics2D g2, int width, int height, double animTime, int selectedUnit) {
+    public void renderCharSelect(Graphics2D g2, int width, int height, double animTime,
+                                 int selectedUnit, Difficulty selectedDifficulty, boolean difficultyFocused) {
         renderAnimatedBackdrop(g2, width, height, animTime);
 
-        g2.setFont(new Font("Consolas", Font.BOLD, 32));
+        g2.setFont(new Font("Consolas", Font.BOLD, 30));
         g2.setColor(TEXT_LIGHT);
-        g2.drawString("PILIH UNIT ANDROID TEMPUR", 412, 68);
+        g2.drawString("PERSIAPAN OPERASI  —  UNIT & DIFFICULTY", 302, 48);
 
-        g2.setFont(new Font("Consolas", Font.PLAIN, 14));
+        g2.setFont(new Font("Consolas", Font.PLAIN, 13));
         g2.setColor(CYAN_ACCENT);
-        g2.drawString("Setiap unit memiliki statistik, senjata, Active Skill, dan gaya kombat Anti-Air unik", 288, 98);
+        g2.drawString("Pilih unit android tempur dan tingkat kecerdasan musuh sebelum diterjunkan ke Stratos-01", 282, 74);
 
         int cardW = 340;
-        int cardH = 420;
+        int cardH = 398;
         int gap = 36;
         int startX = 94;
-        int cardY = 148;
+        int cardY = 92;
 
         for (int i = 0; i < 3; i++) {
             int cx = startX + i * (cardW + gap);
@@ -212,7 +214,7 @@ public class MenuRenderer {
             g2.setColor(sel ? new Color(18, 34, 58, 245) : PANEL_DARK);
             g2.fillRect(cx, cardY, cardW, cardH);
 
-            Color border = sel ? UNIT_VISOR[i] : new Color(51, 65, 85);
+            Color border = sel ? (difficultyFocused ? new Color(100, 116, 139) : UNIT_VISOR[i]) : new Color(51, 65, 85);
             g2.setColor(border);
             g2.drawRect(cx, cardY, cardW - 1, cardH - 1);
             if (sel) {
@@ -221,59 +223,111 @@ public class MenuRenderer {
                 g2.fillRect(cx, cardY, cardW, 6);
             }
 
-            // Preview siluet android diperbesar di dalam kartu
-            drawUnitPreviewSprite(g2, cx + cardW / 2, cardY + 86, UNIT_PRIMARY[i], UNIT_VISOR[i], animTime, sel);
+            drawUnitPreviewSprite(g2, cx + cardW / 2, cardY + 76, UNIT_PRIMARY[i], UNIT_VISOR[i], animTime, sel);
 
-            // Nama & Role
-            g2.setFont(new Font("Consolas", Font.BOLD, 20));
+            g2.setFont(new Font("Consolas", Font.BOLD, 19));
             g2.setColor(sel ? AMBER_ACCENT : TEXT_LIGHT);
-            g2.drawString(UNIT_NAMES[i], cx + 24, cardY + 178);
+            g2.drawString(UNIT_NAMES[i], cx + 24, cardY + 158);
 
             g2.setFont(new Font("Consolas", Font.BOLD, 12));
             g2.setColor(UNIT_VISOR[i]);
-            g2.drawString("ROLE: " + UNIT_ROLES[i], cx + 24, cardY + 198);
+            g2.drawString("ROLE: " + UNIT_ROLES[i], cx + 24, cardY + 178);
 
-            // Grafik Stat Bar
-            drawStatBar(g2, cx + 24, cardY + 218, "HP ", UNIT_HP[i] / 250.0, String.valueOf(UNIT_HP[i]), new Color(220, 38, 38));
-            drawStatBar(g2, cx + 24, cardY + 242, "STA", UNIT_STA[i] / 130.0, String.valueOf(UNIT_STA[i]), new Color(234, 179, 8));
-            drawStatBar(g2, cx + 24, cardY + 266, "SPD", UNIT_SPD[i] / 5.2, String.format("%.1f", UNIT_SPD[i]), new Color(56, 189, 248));
-            drawStatBar(g2, cx + 24, cardY + 290, "ATK", UNIT_ATK[i] / 28.0, String.valueOf(UNIT_ATK[i]), new Color(249, 115, 22));
+            drawStatBar(g2, cx + 24, cardY + 196, "HP ", UNIT_HP[i] / 250.0, String.valueOf(UNIT_HP[i]), new Color(220, 38, 38));
+            drawStatBar(g2, cx + 24, cardY + 219, "STA", UNIT_STA[i] / 130.0, String.valueOf(UNIT_STA[i]), new Color(234, 179, 8));
+            drawStatBar(g2, cx + 24, cardY + 242, "SPD", UNIT_SPD[i] / 5.2, String.format("%.1f", UNIT_SPD[i]), new Color(56, 189, 248));
+            drawStatBar(g2, cx + 24, cardY + 265, "ATK", UNIT_ATK[i] / 28.0, String.valueOf(UNIT_ATK[i]), new Color(249, 115, 22));
 
-            // Detail Senjata, Skill, & Anti-Air
             g2.setColor(new Color(30, 41, 59));
-            g2.fillRect(cx + 18, cardY + 318, cardW - 36, 86);
+            g2.fillRect(cx + 18, cardY + 294, cardW - 36, 88);
             g2.setColor(new Color(71, 85, 105));
-            g2.drawRect(cx + 18, cardY + 318, cardW - 37, 85);
+            g2.drawRect(cx + 18, cardY + 294, cardW - 37, 87);
 
             g2.setFont(new Font("Consolas", Font.BOLD, 11));
             g2.setColor(TEXT_LIGHT);
-            g2.drawString("ATK : " + UNIT_WEAPONS[i], cx + 26, cardY + 338);
+            g2.drawString("ATK : " + UNIT_WEAPONS[i], cx + 26, cardY + 314);
             g2.setColor(CYAN_ACCENT);
-            g2.drawString("SKL : " + UNIT_SKILLS[i], cx + 26, cardY + 362);
+            g2.drawString("SKL : " + UNIT_SKILLS[i], cx + 26, cardY + 338);
             g2.setColor(AMBER_ACCENT);
-            g2.drawString("AIR : " + UNIT_ANTIAIR[i], cx + 26, cardY + 386);
+            g2.drawString("AIR : " + UNIT_ANTIAIR[i], cx + 26, cardY + 362);
         }
+
+        // Panel Pemilih 6 Tingkat Kesulitan
+        int diffBoxX = 94;
+        int diffBoxY = 504;
+        int diffBoxW = 1092;
+        int diffBoxH = 92;
+
+        g2.setColor(difficultyFocused ? new Color(18, 30, 54, 248) : PANEL_DARK);
+        g2.fillRect(diffBoxX, diffBoxY, diffBoxW, diffBoxH);
+        g2.setColor(difficultyFocused ? selectedDifficulty.getBadgeColor() : new Color(71, 85, 105));
+        g2.drawRect(diffBoxX, diffBoxY, diffBoxW - 1, diffBoxH - 1);
+        if (difficultyFocused) {
+            g2.drawRect(diffBoxX + 1, diffBoxY + 1, diffBoxW - 3, diffBoxH - 3);
+        }
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
+        g2.setColor(difficultyFocused ? AMBER_ACCENT : CYAN_ACCENT);
+        g2.drawString("TINGKAT KESULITAN  [W/S Fokus  |  Q/E atau LB/RB Ganti Cepat  |  Klik Pill]", diffBoxX + 16, diffBoxY + 19);
+
+        Difficulty[] allDiffs = Difficulty.values();
+        int pillStartX = 110;
+        int pillY = 532;
+        int pillW = 166;
+        int pillH = 32;
+        int pillStep = 179;
+
+        for (int i = 0; i < allDiffs.length; i++) {
+            Difficulty d = allDiffs[i];
+            int px = pillStartX + i * pillStep;
+            boolean isSel = (d == selectedDifficulty);
+            Color dc = d.getBadgeColor();
+
+            g2.setColor(isSel ? new Color(dc.getRed(), dc.getGreen(), dc.getBlue(), 60) : new Color(20, 30, 50));
+            g2.fillRect(px, pillY, pillW, pillH);
+            g2.setColor(isSel ? dc : new Color(64, 78, 102));
+            g2.drawRect(px, pillY, pillW - 1, pillH - 1);
+            if (isSel) {
+                g2.fillRect(px, pillY, pillW, 3);
+            }
+
+            g2.setFont(new Font("Consolas", Font.BOLD, 13));
+            g2.setColor(isSel ? dc : TEXT_MUTED);
+            String dLabel = d.getDisplayName();
+            int tw = g2.getFontMetrics().stringWidth(dLabel);
+            g2.drawString(dLabel, px + (pillW - tw) / 2, pillY + 21);
+        }
+
+        g2.setFont(new Font("Consolas", Font.BOLD, 12));
+        g2.setColor(selectedDifficulty.getBadgeColor());
+        g2.drawString("[" + selectedDifficulty.getDisplayName() + "] ", diffBoxX + 16, diffBoxY + 83);
+        int tagW = g2.getFontMetrics().stringWidth("[" + selectedDifficulty.getDisplayName() + "] ");
+        g2.setFont(new Font("Consolas", Font.PLAIN, 12));
+        g2.setColor(TEXT_LIGHT);
+        g2.drawString(selectedDifficulty.getDescription(), diffBoxX + 16 + tagW, diffBoxY + 83);
 
         // Tombol Bawah: Kembali & Deploy
         g2.setColor(new Color(30, 41, 59));
-        g2.fillRect(94, 602, 170, 48);
+        g2.fillRect(94, 612, 170, 48);
         g2.setColor(new Color(100, 116, 139));
-        g2.drawRect(94, 602, 170, 48);
+        g2.drawRect(94, 612, 170, 48);
         g2.setFont(new Font("Consolas", Font.BOLD, 14));
         g2.setColor(TEXT_LIGHT);
-        g2.drawString("[ESC / B] Kembali", 112, 631);
+        g2.drawString("[ESC / B] Kembali", 112, 641);
 
         g2.setColor(new Color(15, 118, 110));
-        g2.fillRect(460, 602, 360, 48);
+        g2.fillRect(390, 612, 500, 48);
         g2.setColor(CYAN_ACCENT);
-        g2.drawRect(460, 602, 360, 48);
-        g2.setFont(new Font("Consolas", Font.BOLD, 16));
+        g2.drawRect(390, 612, 500, 48);
+        g2.setFont(new Font("Consolas", Font.BOLD, 15));
         g2.setColor(AMBER_ACCENT);
-        g2.drawString("[ENTER / A] DEPLOY " + UNIT_NAMES[selectedUnit], 484, 631);
+        String deployLabel = "[ENTER / A] DEPLOY " + UNIT_NAMES[selectedUnit] + " (" + selectedDifficulty.getDisplayName() + ")";
+        int dtw = g2.getFontMetrics().stringWidth(deployLabel);
+        g2.drawString(deployLabel, 390 + (500 - dtw) / 2, 641);
 
         g2.setFont(new Font("Consolas", Font.PLAIN, 12));
         g2.setColor(TEXT_MUTED);
-        g2.drawString("[A/D / Panah / Klik Kartu] Ganti Unit", 928, 631);
+        g2.drawString("[A/D] Pilih  |  [W/S] Unit/Difficulty", 914, 640);
     }
 
     private void drawUnitPreviewSprite(Graphics2D g2, int centerX, int centerY,

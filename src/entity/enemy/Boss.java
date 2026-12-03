@@ -44,7 +44,6 @@ public abstract class Boss extends Enemy {
 
     @Override
     public void takeDamage(int amount, double knockbackX) {
-        // Mencegah boss di-cheese dari luar arena sebelum duel dimulai
         if (!engaged || permanentlyDefeated) {
             return;
         }
@@ -78,7 +77,6 @@ public abstract class Boss extends Enemy {
 
     @Override
     public void resetToSpawn() {
-        // Boss yang sudah dikalahkan permanen tidak akan respawn di Checkpoint
         resetBossFight();
     }
 
@@ -99,7 +97,6 @@ public abstract class Boss extends Enemy {
 
     @Override
     protected void renderHealthBarAndTelegraph(Graphics2D g2, Camera camera) {
-        // Boss memakai HUD Health Bar besar di bawah layar; di atas kepala hanya tampilkan tanda ! saat TELEGRAPH
         if (aiState == AIState.TELEGRAPH) {
             int sx = camera.worldToScreenX(x);
             int sy = camera.worldToScreenY(y);
@@ -110,8 +107,12 @@ public abstract class Boss extends Enemy {
         }
     }
 
+    public double getPhase2ThresholdRatio() {
+        return (difficulty.getAiTier() >= 5) ? 0.60 : 0.50;
+    }
+
     public int getPhase() {
-        return (hp <= maxHp / 2) ? 2 : 1;
+        return (hp <= (int) Math.round(maxHp * getPhase2ThresholdRatio())) ? 2 : 1;
     }
 
     public String getBossTitle() { return bossTitle; }

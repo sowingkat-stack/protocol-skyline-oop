@@ -1,6 +1,7 @@
 package world;
 
 import core.Camera;
+import core.Difficulty;
 import entity.Hazard;
 
 import java.awt.Color;
@@ -13,18 +14,22 @@ public class LaserTrap implements Hazard {
     private final double y;
     private final double width;
     private final double height;
-    private final int damage;
 
-    private final double offDuration;
-    private final double warningDuration;
-    private final double onDuration;
-    private final double cycleDuration;
+    private final int baseDamage;
+    private final double baseOffDuration;
+    private final double baseOnDuration;
+    private final double initialOffset;
+
+    private int damage;
+    private double offDuration;
+    private double warningDuration;
+    private double onDuration;
+    private double cycleDuration;
 
     private double timer;
     private boolean beamActive = false;
     private boolean warningActive = false;
 
-    // Cooldown tick per-hazard agar adil tanpa post-hit invincibility
     private double damageTickCooldown = 0.0;
     private static final double DAMAGE_TICK_INTERVAL = 0.45;
 
@@ -34,10 +39,19 @@ public class LaserTrap implements Hazard {
         this.y = y;
         this.width = width;
         this.height = height;
-        this.damage = damage;
-        this.offDuration = Math.max(0.5, offDuration);
-        this.warningDuration = 0.55;
-        this.onDuration = Math.max(0.4, onDuration);
+        this.baseDamage = damage;
+        this.baseOffDuration = Math.max(0.5, offDuration);
+        this.baseOnDuration = Math.max(0.4, onDuration);
+        this.initialOffset = initialOffset;
+        applyDifficulty(Difficulty.VERY_EASY);
+    }
+
+    public void applyDifficulty(Difficulty difficulty) {
+        Difficulty d = (difficulty != null) ? difficulty : Difficulty.VERY_EASY;
+        this.damage = d.scaleDamage(baseDamage);
+        this.offDuration = Math.max(0.65, baseOffDuration * d.getLaserCycleMult());
+        this.warningDuration = Math.max(0.32, d.scaleTelegraph(0.55));
+        this.onDuration = baseOnDuration * (1.0 + d.getAiTier() * 0.05);
         this.cycleDuration = this.offDuration + this.warningDuration + this.onDuration;
         this.timer = initialOffset % this.cycleDuration;
         evaluatePhase();
@@ -89,7 +103,6 @@ public class LaserTrap implements Hazard {
         int sh = (int) Math.round(height);
         boolean vertical = sh >= sw;
 
-        // Sinar peringatan (Telegraph 0,45 dtk sebelum aktif)
         if (warningActive) {
             g2.setColor(new Color(251, 191, 36, 175));
             if (vertical) {
@@ -99,7 +112,6 @@ public class LaserTrap implements Hazard {
             }
         }
 
-        // Sinar laser aktif (berbahaya)
         if (beamActive) {
             g2.setColor(new Color(239, 68, 68, 95));
             if (vertical) {
@@ -117,7 +129,6 @@ public class LaserTrap implements Hazard {
             }
         }
 
-        // Emitter logam di kedua ujung laser
         Color ledColor = beamActive ? new Color(239, 68, 68)
                        : (warningActive ? new Color(251, 191, 36) : new Color(56, 189, 248));
         if (vertical) {
@@ -139,14 +150,10 @@ public class LaserTrap implements Hazard {
     }
 
     @Override
-    public int getHazardDamage() {
-        return damage;
-    }
+    public int getHazardDamage() { return damage; }
 
     @Override
-    public boolean isActive() {
-        return beamActive;
-    }
+    public boolean isActive() { return beamActive; }
 
     @Override
     public Rectangle2D.Double getBounds() {

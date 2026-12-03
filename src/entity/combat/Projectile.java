@@ -139,7 +139,11 @@ public class Projectile extends Entity {
     }
 
     public static Projectile createFloorShockwave(double x, double floorY, boolean facingRight, int damage) {
-        double speed = facingRight ? 380.0 : -380.0;
+        return createFloorShockwave(x, floorY, facingRight, damage, 380.0);
+    }
+
+    public static Projectile createFloorShockwave(double x, double floorY, boolean facingRight, int damage, double speedMag) {
+        double speed = facingRight ? speedMag : -speedMag;
         double kb = facingRight ? 260.0 : -260.0;
         return new Projectile(
             Type.SHOCKWAVE, x, floorY - 30, 44, 30, speed, 0.0, 0.0,

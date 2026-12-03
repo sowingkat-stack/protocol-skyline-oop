@@ -1,6 +1,7 @@
 package entity.player;
 
 import core.Camera;
+import core.Difficulty;
 import core.GameAction;
 import core.InputHandler;
 import core.SoundManager;
@@ -135,6 +136,7 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
     private int ghostWriteIdx = 0;
     private double ghostSampleTimer = 0.0;
 
+    private Difficulty difficulty = Difficulty.VERY_EASY;
     private Platform standingPlatform = null;
     private double lastSafeX;
     private double lastSafeY;
@@ -501,10 +503,14 @@ public abstract class PlayableCharacter extends Entity implements Damageable {
         }
     }
 
+    public void setDifficulty(Difficulty difficulty) {
+        this.difficulty = (difficulty != null) ? difficulty : Difficulty.VERY_EASY;
+    }
+
     private void startDodgeRoll() {
         consumeStamina(DODGE_STAMINA_COST);
         dodgeTimer = DODGE_DURATION;
-        combatEvasionTimer = DODGE_EVASION_WINDOW;
+        combatEvasionTimer = DODGE_EVASION_WINDOW * difficulty.getEvasionWindowScale();
         dodgeCooldownTimer = DODGE_COOLDOWN;
         perfectDodgeTriggeredThisRoll = false;
 

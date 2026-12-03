@@ -10,22 +10,21 @@ import java.awt.Graphics2D;
 import java.util.List;
 
 /**
- * Security Turret — Pola Bergantian:
- * 1) 3-Round Rhythm Burst (3 tembakan berirama lambat di sepanjang garis bidik)
- * 2) Twin Split Shot (2 tembakan menyudut atas & bawah untuk memaksa lompat/dodge)
+ * Security Turret — Pola & Kecerdasan AI sesuai Difficulty:
+ * - Very Easy/Easy: 3-Round Burst & 2-Way Split
+ * - Normal: Predictive Aim + 3-Way Split
+ * - Hard: 4-Round Re-Tracking Burst + 3-Way Split
+ * - Very Hard/Extreme: 4–5 Round Predictive Burst + 5-Way Fan + Arcing Mortar Anti-Cover
  */
 public class Turret extends Enemy {
 
-    private static final double SIGHT_RANGE = 540.0;
-    private static final double TELEGRAPH_TIME = 0.68;
-    private static final double RECOVERY_TIME = 1.35;
-
-    private static final double BOLT_SPEED = 370.0;
-    private static final int BOLT_DAMAGE = 10;
+    private static final double BASE_BOLT_SPEED = 370.0;
+    private static final int BASE_BOLT_DAMAGE = 10;
 
     private double lockedDirX = -1.0;
     private double lockedDirY = 0.0;
-    private boolean splitShotNext = false;
+    private int attackCycle = 0;
+    private int activeMode = 0; // 0 = Burst, 1 = Split/Fan, 2 = Mortar (Very Hard+)
     private int burstRemaining = 0;
     private double burstGapTimer = 0.0;
 
@@ -41,7 +40,8 @@ public class Turret extends Enemy {
     @Override
     public void resetToSpawn() {
         super.resetToSpawn();
-        this.splitShotNext = false;
+        this.attackCycle = 0;
+        this.activeMode = 0;
         this.burstRemaining = 0;
         this.burstGapTimer = 0.0;
     }
@@ -53,21 +53,23 @@ public class Turret extends Enemy {
         }
         updateCommonTimers(dt);
 
+        double sightRange = 540.0 + difficulty.getAiTier() * 45.0;
         double muzzleX = getCenterX();
         double muzzleY = y + 14.0;
         double dx = player.getCenterX() - muzzleX;
         double dy = player.getCenterY() - muzzleY;
         double dist = Math.hypot(dx, dy);
-        boolean inRange = player.isAlive() && dist <= SIGHT_RANGE && Math.abs(dy) <= 190.0;
+        boolean inRange = player.isAlive() && dist <= sightRange && Math.abs(dy) <= 230.0;
 
         switch (aiState) {
             case PATROL:
                 if (inRange) {
                     facingRight = dx >= 0.0;
-                    double len = Math.max(1.0, dist);
-                    lockedDirX = dx / len;
-                    lockedDirY = Math.max(-0.26, Math.min(0.26, dy / len));
-                    enterState(AIState.TELEGRAPH, TELEGRAPH_TIME);
+                    updateLockedAim(muzzleX, muzzleY, player);
+                    int modCount = (difficulty.getAiTier() >= 4) ? 3 : 2;
+                    activeMode = attackCycle % modCount;
+                    attackCycle++;
+                    enterState(AIState.TELEGRAPH, scaledTelegraph(0.68));
                 }
                 break;
 
@@ -76,22 +78,24 @@ public class Turret extends Enemy {
                 break;
 
             case TELEGRAPH:
-                if (stateTimer > TELEGRAPH_TIME * 0.48 && dist > 1.0) {
+                if (stateTimer > scaledTelegraph(0.68) * 0.42 && dist > 1.0) {
                     facingRight = dx >= 0.0;
-                    lockedDirX = dx / dist;
-                    lockedDirY = Math.max(-0.26, Math.min(0.26, dy / dist));
+                    updateLockedAim(muzzleX, muzzleY, player);
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    if (splitShotNext) {
-                        fireSplitShot();
-                        splitShotNext = false;
+                    if (activeMode == 1) {
+                        fireSplitOrFan();
                         enterState(AIState.ATTACK, 0.16);
+                    } else if (activeMode == 2) {
+                        fireSuppressiveMortars(player);
+                        enterState(AIState.ATTACK, 0.22);
                     } else {
-                        burstRemaining = 3;
+                        burstRemaining = (difficulty.getAiTier() >= 5) ? 5
+                                       : (difficulty.getAiTier() >= 3 ? 4 : 3);
                         burstGapTimer = 0.0;
-                        splitShotNext = true;
-                        enterState(AIState.ATTACK, 0.72);
+                        double gap = Math.max(0.14, 0.24 - difficulty.getAiTier() * 0.018);
+                        enterState(AIState.ATTACK, burstRemaining * gap + 0.06);
                     }
                 }
                 break;
@@ -100,14 +104,19 @@ public class Turret extends Enemy {
                 if (burstRemaining > 0) {
                     burstGapTimer -= dt;
                     if (burstGapTimer <= 0.0) {
+                        // Hard+: re-track tipis antar peluru dalam 1 burst
+                        if (difficulty.getAiTier() >= 3 && player.isAlive()) {
+                            facingRight = (player.getCenterX() - muzzleX) >= 0.0;
+                            updateLockedAim(muzzleX, muzzleY, player);
+                        }
                         fireSingleBolt(lockedDirX, lockedDirY);
                         burstRemaining--;
-                        burstGapTimer = 0.24;
+                        burstGapTimer = Math.max(0.14, 0.24 - difficulty.getAiTier() * 0.018);
                     }
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0 && burstRemaining <= 0) {
-                    enterState(AIState.RECOVERY, RECOVERY_TIME);
+                    enterState(AIState.RECOVERY, scaledRecovery(1.35));
                 }
                 break;
 
@@ -120,21 +129,50 @@ public class Turret extends Enemy {
         }
     }
 
+    private void updateLockedAim(double muzzleX, double muzzleY, PlayableCharacter player) {
+        double speed = scaledProjSpeed(BASE_BOLT_SPEED);
+        double[] aim = computePredictedAim(muzzleX, muzzleY, player, speed);
+        lockedDirX = aim[0];
+        lockedDirY = Math.max(-0.42, Math.min(0.42, aim[1]));
+    }
+
     private void fireSingleBolt(double dirX, double dirY) {
         double bx = facingRight ? (x + width + 2) : (x - 18);
         double by = y + 10.0;
+        double speed = scaledProjSpeed(BASE_BOLT_SPEED);
         spawnProjectile(Projectile.createEnemyBolt(
-            bx, by, dirX * BOLT_SPEED, dirY * BOLT_SPEED,
-            BOLT_DAMAGE, new Color(249, 115, 22)
+            bx, by, dirX * speed, dirY * speed,
+            scaledDamage(BASE_BOLT_DAMAGE), new Color(249, 115, 22)
         ));
     }
 
-    private void fireSplitShot() {
+    private void fireSplitOrFan() {
         double baseAngle = Math.atan2(lockedDirY, lockedDirX);
-        double[] offsets = { -0.22, 0.22 };
+        double[] offsets;
+        if (difficulty.getAiTier() >= 4) {
+            offsets = new double[] { -0.34, -0.17, 0.0, 0.17, 0.34 };
+        } else if (difficulty.getAiTier() >= 2) {
+            offsets = new double[] { -0.22, 0.0, 0.22 };
+        } else {
+            offsets = new double[] { -0.22, 0.22 };
+        }
         for (double off : offsets) {
             double a = baseAngle + off;
             fireSingleBolt(Math.cos(a), Math.sin(a));
+        }
+    }
+
+    private void fireSuppressiveMortars(PlayableCharacter player) {
+        double dx = player.getCenterX() - getCenterX();
+        double baseVx = Math.max(-440.0, Math.min(440.0, dx * 0.95));
+        int count = (difficulty.getAiTier() >= 5) ? 2 : 1;
+        for (int i = 0; i < count; i++) {
+            double shift = (count == 2) ? (i == 0 ? -70.0 : 70.0) : 0.0;
+            spawnProjectile(Projectile.createArcingMortar(
+                getCenterX() - 9, y - 4,
+                baseVx + shift, -510.0 - i * 35.0,
+                scaledDamage(12), new Color(251, 146, 60)
+            ));
         }
     }
 
@@ -152,12 +190,17 @@ public class Turret extends Enemy {
         if (aiState == AIState.TELEGRAPH) {
             int mx = facingRight ? (sx + sw) : sx;
             int my = sy + 14;
-            g2.setColor(new Color(250, 204, 21, 155));
-            if (splitShotNext) {
+            g2.setColor(activeMode == 2 ? new Color(249, 115, 22, 185) : new Color(250, 204, 21, 155));
+            if (activeMode == 1) {
                 double baseA = Math.atan2(lockedDirY, lockedDirX);
-                for (double off : new double[] { -0.22, 0.22 }) {
+                double[] lines = (difficulty.getAiTier() >= 4)
+                    ? new double[] { -0.34, 0.0, 0.34 }
+                    : (difficulty.getAiTier() >= 2 ? new double[] { -0.22, 0.0, 0.22 } : new double[] { -0.22, 0.22 });
+                for (double off : lines) {
                     g2.drawLine(mx, my, (int) (mx + Math.cos(baseA + off) * 300), (int) (my + Math.sin(baseA + off) * 300));
                 }
+            } else if (activeMode == 2) {
+                g2.drawOval(sx + sw / 2 - 14, sy - 20, 28, 16);
             } else {
                 g2.drawLine(mx, my, (int) (mx + lockedDirX * 320), (int) (my + lockedDirY * 320));
             }

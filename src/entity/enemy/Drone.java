@@ -10,14 +10,16 @@ import java.awt.Graphics2D;
 import java.util.List;
 
 /**
- * Recon Drone — Pola 2 Variasi Taktis:
- * 1) Double-Tap Aimed Shot (2 peluru lambat berjeda 0,25 dtk)
- * 2) Low Swoop Bomb Run (melintas rendah sambil menjatuhkan 2 bom plasma ke bawah -> celah Anti-Air / Melee!)
+ * Recon Drone — Kecerdasan & Pola sesuai Difficulty:
+ * - Very Easy/Easy: 2-Shot Double-Tap + Low Swoop (2 bom)
+ * - Normal: Predictive 3-Shot Burst + Swoop (3 bom)
+ * - Hard+: Evasive Sidestep saat pemain melompat dekat + Spread shot di tembakan akhir
+ * - Very Hard/Extreme: Crossfire Swoop (3-4 bom + 3-way spread di akhir lintasan)
  */
 public class Drone extends Enemy {
 
     private enum DronePattern {
-        DOUBLE_TAP,
+        BURST_SHOT,
         SWOOP_BOMB
     }
 
@@ -29,18 +31,16 @@ public class Drone extends Enemy {
     private double aimDirX = -1.0;
     private double aimDirY = 0.2;
 
-    private DronePattern pattern = DronePattern.DOUBLE_TAP;
+    private DronePattern pattern = DronePattern.BURST_SHOT;
     private int cycleCounter = 0;
     private int shotsRemaining = 0;
     private double subTimer = 0.0;
+    private double evadeCooldown = 0.0;
 
-    private static final double PATROL_SPEED = 95.0;
-    private static final double CHASE_SPEED = 135.0;
-    private static final double AGGRO_RANGE = 460.0;
-    private static final double PREFERRED_DIST = 210.0;
-
-    private static final double BOLT_SPEED = 350.0;
-    private static final int BOLT_DAMAGE = 10;
+    private static final double BASE_PATROL_SPEED = 95.0;
+    private static final double BASE_CHASE_SPEED = 135.0;
+    private static final double PREFERRED_DIST = 215.0;
+    private static final double BASE_BOLT_SPEED = 350.0;
 
     public Drone(double x, double y, double patrolMinX, double patrolMaxX) {
         super(x, y, 38, 28, 60, 28);
@@ -59,7 +59,8 @@ public class Drone extends Enemy {
         this.cycleCounter = 0;
         this.shotsRemaining = 0;
         this.subTimer = 0.0;
-        this.pattern = DronePattern.DOUBLE_TAP;
+        this.evadeCooldown = 0.0;
+        this.pattern = DronePattern.BURST_SHOT;
     }
 
     @Override
@@ -69,6 +70,7 @@ public class Drone extends Enemy {
         }
         updateCommonTimers(dt);
         bobTimer += dt * 3.8;
+        if (evadeCooldown > 0.0) evadeCooldown = Math.max(0.0, evadeCooldown - dt);
 
         if (knockbackLockTimer > 0.0) {
             x += vx * dt;
@@ -79,29 +81,31 @@ public class Drone extends Enemy {
             return;
         }
 
+        double aggroRange = 460.0 + difficulty.getAiTier() * 40.0;
         double dx = player.getCenterX() - getCenterX();
         double dy = player.getCenterY() - getCenterY();
         double dist = Math.hypot(dx, dy);
-        boolean inRange = player.isAlive() && dist <= AGGRO_RANGE;
+        boolean inRange = player.isAlive() && dist <= aggroRange;
 
         double desiredY = inRange
-            ? Math.max(140.0, Math.min(baseHoverY + 46.0, player.getY() - 56.0))
+            ? Math.max(130.0, Math.min(baseHoverY + 46.0, player.getY() - 56.0))
             : baseHoverY;
         if (aiState == AIState.ATTACK && pattern == DronePattern.SWOOP_BOMB) {
             desiredY = Math.min(baseHoverY + 54.0, player.getY() - 42.0);
         }
         desiredY += Math.sin(bobTimer) * 6.0;
-        y += (desiredY - y) * Math.min(1.0, dt * 4.0);
+        y += (desiredY - y) * Math.min(1.0, dt * 4.2);
 
         switch (aiState) {
             case PATROL:
-                vx = facingRight ? PATROL_SPEED : -PATROL_SPEED;
+                double pSpeed = scaledMoveSpeed(BASE_PATROL_SPEED);
+                vx = facingRight ? pSpeed : -pSpeed;
                 x += vx * dt;
                 if (x <= patrolMinX) facingRight = true;
                 else if (x + width >= patrolMaxX) facingRight = false;
 
                 if (inRange) {
-                    enterState(AIState.CHASE, 0.35);
+                    enterState(AIState.CHASE, 0.30);
                 }
                 break;
 
@@ -113,57 +117,81 @@ public class Drone extends Enemy {
                 facingRight = dx >= 0.0;
                 stateTimer = Math.max(0.0, stateTimer - dt);
 
+                // Hard+: Evasive sidestep jika pemain melompat mendekat
+                if (difficulty.hasEvasiveAI() && evadeCooldown <= 0.0 && dist < 125.0 && !player.isGrounded()) {
+                    double awayDir = (dx >= 0.0) ? -1.0 : 1.0;
+                    vx = awayDir * scaledMoveSpeed(260.0);
+                    y = Math.max(115.0, y - 28.0);
+                    x += vx * dt * 3.0;
+                    evadeCooldown = 2.0;
+                    break;
+                }
+
+                double cSpeed = scaledMoveSpeed(BASE_CHASE_SPEED);
                 if (Math.abs(dx) > PREFERRED_DIST + 42.0) {
-                    vx = facingRight ? CHASE_SPEED : -CHASE_SPEED;
+                    vx = facingRight ? cSpeed : -cSpeed;
                     x += vx * dt;
                 } else if (Math.abs(dx) < PREFERRED_DIST - 55.0) {
-                    vx = facingRight ? -CHASE_SPEED * 0.65 : CHASE_SPEED * 0.65;
+                    vx = facingRight ? -cSpeed * 0.72 : cSpeed * 0.72;
                     x += vx * dt;
-                } else if (stateTimer <= 0.0) {
+                } else if (stateTimer <= 0.0 || (difficulty.canPunishHeal() && player.isHealing())) {
                     vx = 0.0;
-                    double len = Math.max(1.0, dist);
-                    aimDirX = dx / len;
-                    aimDirY = dy / len;
-                    pattern = (cycleCounter % 2 == 1) ? DronePattern.SWOOP_BOMB : DronePattern.DOUBLE_TAP;
+                    double[] aim = computePredictedAim(getCenterX(), getCenterY(), player, scaledProjSpeed(BASE_BOLT_SPEED));
+                    aimDirX = aim[0];
+                    aimDirY = aim[1];
+                    pattern = (cycleCounter % 2 == 1) ? DronePattern.SWOOP_BOMB : DronePattern.BURST_SHOT;
                     cycleCounter++;
-                    enterState(AIState.TELEGRAPH, pattern == DronePattern.SWOOP_BOMB ? 0.68 : 0.62);
+                    enterState(AIState.TELEGRAPH, scaledTelegraph(pattern == DronePattern.SWOOP_BOMB ? 0.66 : 0.60));
                 }
                 break;
 
             case TELEGRAPH:
                 vx = 0.0;
-                if (stateTimer > 0.28 && dist > 1.0) {
+                if (stateTimer > scaledTelegraph(0.60) * 0.42 && dist > 1.0) {
                     facingRight = dx >= 0.0;
-                    aimDirX = dx / dist;
-                    aimDirY = dy / dist;
+                    double[] aim = computePredictedAim(getCenterX(), getCenterY(), player, scaledProjSpeed(BASE_BOLT_SPEED));
+                    aimDirX = aim[0];
+                    aimDirY = aim[1];
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    if (pattern == DronePattern.DOUBLE_TAP) {
-                        shotsRemaining = 2;
+                    if (pattern == DronePattern.BURST_SHOT) {
+                        shotsRemaining = (difficulty.getAiTier() >= 2) ? 3 : 2;
                         subTimer = 0.0;
-                        enterState(AIState.ATTACK, 0.42);
+                        double gap = Math.max(0.16, 0.24 - difficulty.getAiTier() * 0.015);
+                        enterState(AIState.ATTACK, shotsRemaining * gap + 0.06);
                     } else {
-                        vx = facingRight ? 260.0 : -260.0;
-                        shotsRemaining = 2;
-                        subTimer = 0.16;
-                        enterState(AIState.ATTACK, 0.72);
+                        vx = (facingRight ? 1.0 : -1.0) * scaledMoveSpeed(265.0);
+                        shotsRemaining = (difficulty.getAiTier() >= 5) ? 4
+                                       : (difficulty.getAiTier() >= 2 ? 3 : 2);
+                        subTimer = 0.14;
+                        enterState(AIState.ATTACK, 0.74);
                     }
                 }
                 break;
 
             case ATTACK:
-                if (pattern == DronePattern.DOUBLE_TAP) {
+                if (pattern == DronePattern.BURST_SHOT) {
                     if (shotsRemaining > 0) {
                         subTimer -= dt;
                         if (subTimer <= 0.0) {
-                            spawnProjectile(Projectile.createEnemyBolt(
-                                getCenterX() - 8, getCenterY() - 4,
-                                aimDirX * BOLT_SPEED, aimDirY * BOLT_SPEED,
-                                BOLT_DAMAGE, new Color(239, 68, 68)
-                            ));
+                            double boltSpeed = scaledProjSpeed(BASE_BOLT_SPEED);
+                            if (difficulty.getAiTier() >= 3 && player.isAlive()) {
+                                double[] aim = computePredictedAim(getCenterX(), getCenterY(), player, boltSpeed);
+                                aimDirX = aim[0];
+                                aimDirY = aim[1];
+                            }
+                            if (shotsRemaining == 1 && difficulty.getAiTier() >= 3) {
+                                fireSpread(aimDirX, aimDirY, boltSpeed);
+                            } else {
+                                spawnProjectile(Projectile.createEnemyBolt(
+                                    getCenterX() - 8, getCenterY() - 4,
+                                    aimDirX * boltSpeed, aimDirY * boltSpeed,
+                                    scaledDamage(10), new Color(239, 68, 68)
+                                ));
+                            }
                             shotsRemaining--;
-                            subTimer = 0.25;
+                            subTimer = Math.max(0.16, 0.24 - difficulty.getAiTier() * 0.015);
                         }
                     }
                 } else {
@@ -173,29 +201,47 @@ public class Drone extends Enemy {
                         if (subTimer <= 0.0) {
                             spawnProjectile(Projectile.createArcingMortar(
                                 getCenterX() - 9, y + height - 4,
-                                vx * 0.22, -40.0, 12, new Color(249, 115, 22)
+                                vx * 0.24, -40.0, scaledDamage(12), new Color(249, 115, 22)
                             ));
                             shotsRemaining--;
-                            subTimer = 0.28;
+                            subTimer = Math.max(0.15, 0.26 - difficulty.getAiTier() * 0.02);
                         }
                     }
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
+                    // Very Hard+: akhiri swoop dengan tembakan 3-way spread ke arah pemain
+                    if (pattern == DronePattern.SWOOP_BOMB && difficulty.getAiTier() >= 4 && player.isAlive()) {
+                        double boltSpeed = scaledProjSpeed(BASE_BOLT_SPEED);
+                        double[] aim = computePredictedAim(getCenterX(), getCenterY(), player, boltSpeed);
+                        fireSpread(aim[0], aim[1], boltSpeed);
+                    }
                     vx = 0.0;
-                    enterState(AIState.RECOVERY, 1.05);
+                    enterState(AIState.RECOVERY, scaledRecovery(1.05));
                 }
                 break;
 
             case RECOVERY:
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    enterState(inRange ? AIState.CHASE : AIState.PATROL, 0.35);
+                    enterState(inRange ? AIState.CHASE : AIState.PATROL, scaledRecovery(0.35));
                 }
                 break;
         }
 
         clampBounds(mapWidth);
+    }
+
+    private void fireSpread(double dirX, double dirY, double boltSpeed) {
+        double baseA = Math.atan2(dirY, dirX);
+        for (double off : new double[] { -0.24, 0.0, 0.24 }) {
+            double a = baseA + off;
+            spawnProjectile(Projectile.createEnemyBolt(
+                getCenterX() - 8, getCenterY() - 4,
+                Math.cos(a) * boltSpeed, Math.sin(a) * boltSpeed,
+                scaledDamage(10), new Color(248, 113, 113)
+            ));
+        }
     }
 
     private void clampBounds(double mapWidth) {

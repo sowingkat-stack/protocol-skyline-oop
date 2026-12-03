@@ -14,9 +14,12 @@ import java.awt.geom.Rectangle2D;
 import java.util.List;
 
 /**
- * Final Boss (Sektor 4): KOMANDAN VEX — MECH SOVEREIGN (760 HP, 2 Fase Kompleks & Taktis)
- * Fase 1: 2-Hit Titan Combo, Staggered Dual Volley, Core Slam + Arcing Mortars.
- * Fase 2 (OVERDRIVE): Sweeping Crimson Laser (1,0s telegraph), Overdrive Dash + Reverse Cleave Combo, Orbital Crossfire.
+ * Final Boss (Sektor 4): KOMANDAN VEX — MECH SOVEREIGN
+ * Evolusi Pola & AI per Difficulty:
+ * - Normal+: Heal-Punish, 3-Hit Titan Combo (P2 + shockwave), predictive volleys
+ * - Hard+: Mid-Combo Tracking, Dual-Height Sweeping Laser (low lalu anti-ledge!), 4-Mortar Core Slam
+ * - Very Hard: 3-Hit Tracking Titan Combo sejak P1, 3-Stage Overdrive Dash-Cleave-Slam
+ * - Extreme: Fase 2 aktif di 60% HP, Dual Laser + Shockwaves, 3-Wave Crossfire, tempo ekstrem
  */
 public class FinalBossVex extends Boss {
 
@@ -40,16 +43,16 @@ public class FinalBossVex extends Boss {
     private double transitionTimer = 0.0;
 
     private double subWaveTimer = 0.0;
-    private boolean subWavePending = false;
+    private int subWavesRemaining = 0;
 
     private double aimDirX = -1.0;
     private double aimDirY = 0.0;
     private double sweepLaserY;
     private double mechPulse = 0.0;
 
-    private static final double CHASE_SPEED_P1 = 132.0;
-    private static final double CHASE_SPEED_P2 = 165.0;
-    private static final double OVERDRIVE_DASH_SPEED = 580.0;
+    private static final double BASE_CHASE_P1 = 132.0;
+    private static final double BASE_CHASE_P2 = 165.0;
+    private static final double BASE_OVERDRIVE_DASH = 580.0;
 
     public FinalBossVex(double x, double floorY, double arenaMinX, double arenaMaxX) {
         super(
@@ -78,7 +81,7 @@ public class FinalBossVex extends Boss {
         phaseTwoActivated = false;
         phaseTransitioning = false;
         transitionTimer = 0.0;
-        subWavePending = false;
+        subWavesRemaining = 0;
         subWaveTimer = 0.0;
     }
 
@@ -89,13 +92,14 @@ public class FinalBossVex extends Boss {
         }
         super.takeDamage(amount, knockbackX);
 
-        if (!phaseTwoActivated && isAlive() && hp <= maxHp / 2) {
+        int phase2Threshold = (int) Math.round(maxHp * getPhase2ThresholdRatio());
+        if (!phaseTwoActivated && isAlive() && hp <= phase2Threshold) {
             phaseTwoActivated = true;
             phaseTransitioning = true;
-            transitionTimer = 1.35;
+            transitionTimer = Math.max(0.85, 1.35 - difficulty.getAiTier() * 0.08);
             activeAttackHitbox = null;
             currentPattern = AttackPattern.NONE;
-            subWavePending = false;
+            subWavesRemaining = 0;
             comboStep = 0;
             vx = 0.0;
             vy = 0.0;
@@ -126,64 +130,89 @@ public class FinalBossVex extends Boss {
             clampArena();
             if (transitionTimer <= 0.0) {
                 phaseTransitioning = false;
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 16));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 16));
+                double swSpeed = scaledProjSpeed(380.0);
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, scaledDamage(16), swSpeed));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, scaledDamage(16), swSpeed));
+                if (difficulty.getAiTier() >= 4) {
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 14, -260.0, -540.0, scaledDamage(14), new Color(251, 146, 60)));
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 14, 260.0, -540.0, scaledDamage(14), new Color(251, 146, 60)));
+                }
                 requestCameraShake(8.0, 0.25);
-                enterState(AIState.CHASE, 0.55);
+                enterState(AIState.CHASE, scaledRecovery(0.50));
             }
             return;
         }
 
-        // Gelombang proyektil susulan berirama untuk Staggered Volley & Orbital Crossfire
-        if (subWavePending) {
+        if (subWavesRemaining > 0) {
             subWaveTimer -= dt;
             if (subWaveTimer <= 0.0) {
-                subWavePending = false;
+                subWavesRemaining--;
+                double[] aim = computePredictedAim(getCenterX(), y + 34, player, scaledProjSpeed(395.0));
+                aimDirX = aim[0];
+                aimDirY = aim[1];
+
                 if (currentPattern == AttackPattern.STAGGERED_VOLLEY) {
-                    fireSpreadBolts(new double[] { -0.14, 0.14 }, 390.0, 14, new Color(239, 68, 68));
+                    double[] spread = (difficulty.getAiTier() >= 4)
+                        ? new double[] { -0.26, 0.0, 0.26 }
+                        : new double[] { -0.14, 0.14 };
+                    fireSpreadBolts(spread, scaledProjSpeed(395.0), scaledDamage(14), new Color(239, 68, 68));
+                    subWaveTimer = 0.30;
                 } else if (currentPattern == AttackPattern.ORBITAL_CROSSFIRE) {
-                    spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 15));
-                    spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 15));
+                    double swSpeed = scaledProjSpeed(380.0);
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, scaledDamage(15), swSpeed));
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, scaledDamage(15), swSpeed));
+                    if (difficulty.getAiTier() >= 4) {
+                        fireSpreadBolts(new double[] { -0.28, 0.0, 0.28 }, scaledProjSpeed(400.0), scaledDamage(14), new Color(251, 146, 60));
+                    }
+                    subWaveTimer = 0.34;
                 }
             }
         }
 
         double dx = player.getCenterX() - getCenterX();
-        double dy = player.getCenterY() - (y + 38.0);
         double absDx = Math.abs(dx);
-        double dist = Math.max(1.0, Math.hypot(dx, dy));
+        int maxTitanHits = (difficulty.getAiTier() >= 4 || (difficulty.getAiTier() >= 2 && phaseTwoActivated)) ? 3 : 2;
+        int maxOverdriveSteps = (difficulty.getAiTier() >= 4) ? 3 : 2;
+        int maxLaserSteps = (difficulty.getAiTier() >= 3) ? 2 : 1;
 
         switch (aiState) {
             case PATROL:
-                enterState(AIState.CHASE, 0.45);
+                enterState(AIState.CHASE, scaledRecovery(0.45));
                 break;
 
             case CHASE:
                 facingRight = dx >= 0.0;
                 stateTimer = Math.max(0.0, stateTimer - dt);
+                if (difficulty.canPunishHeal() && player.isHealing()) {
+                    stateTimer = Math.min(stateTimer, 0.05);
+                }
 
                 if (!phaseTwoActivated) {
-                    updatePhase1Decision(absDx, dx, dy, dist);
+                    updatePhase1Decision(absDx, player);
                 } else {
-                    updatePhase2Decision(absDx, dx, dy, dist);
+                    updatePhase2Decision(absDx, player);
                 }
                 break;
 
             case TELEGRAPH:
                 vx *= 0.78;
                 if ((currentPattern == AttackPattern.STAGGERED_VOLLEY || currentPattern == AttackPattern.ORBITAL_CROSSFIRE)
-                        && stateTimer > 0.30) {
+                        && stateTimer > 0.22) {
                     facingRight = dx >= 0.0;
-                    aimDirX = dx / dist;
-                    aimDirY = dy / dist;
-                } else if (currentPattern == AttackPattern.SWEEPING_LASER && stateTimer > 0.55) {
+                    double[] aim = computePredictedAim(getCenterX(), y + 34, player, scaledProjSpeed(395.0));
+                    aimDirX = aim[0];
+                    aimDirY = aim[1];
+                } else if (currentPattern == AttackPattern.SWEEPING_LASER && stateTimer > 0.42) {
                     facingRight = dx >= 0.0;
-                } else if (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 1 && stateTimer > 0.24) {
+                } else if (currentPattern == AttackPattern.TITAN_COMBO && comboStep > 0
+                        && difficulty.canTrackMidCombo() && stateTimer > 0.14) {
+                    facingRight = dx >= 0.0;
+                } else if (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep > 0 && stateTimer > 0.18) {
                     facingRight = dx >= 0.0;
                 }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    beginPatternAttack();
+                    beginPatternAttack(maxTitanHits);
                 }
                 break;
 
@@ -191,11 +220,20 @@ public class FinalBossVex extends Boss {
                 stateTimer -= dt;
                 updatePatternAttack(dt);
                 if (stateTimer <= 0.0) {
-                    if ((currentPattern == AttackPattern.TITAN_COMBO || currentPattern == AttackPattern.OVERDRIVE_COMBO)
-                            && comboStep == 0) {
-                        comboStep = 1;
+                    if (currentPattern == AttackPattern.TITAN_COMBO && comboStep + 1 < maxTitanHits) {
+                        comboStep++;
                         vx = 0.0;
-                        enterState(AIState.TELEGRAPH, 0.40);
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(0.38));
+                    } else if (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep + 1 < maxOverdriveSteps) {
+                        comboStep++;
+                        vx = 0.0;
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(comboStep == 2 ? 0.44 : 0.38));
+                    } else if (currentPattern == AttackPattern.SWEEPING_LASER && comboStep + 1 < maxLaserSteps) {
+                        // Hard+: Laser gelombang kedua menyapu ketinggian pijakan samping (anti-ledge camping!)
+                        comboStep++;
+                        sweepLaserY = floorY - 148.0;
+                        vx = 0.0;
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(0.62));
                     } else {
                         vx = 0.0;
                         enterState(AIState.RECOVERY, computeRecoveryDuration());
@@ -209,7 +247,7 @@ public class FinalBossVex extends Boss {
                 if (stateTimer <= 0.0) {
                     currentPattern = AttackPattern.NONE;
                     comboStep = 0;
-                    enterState(AIState.CHASE, phaseTwoActivated ? 0.48 : 0.62);
+                    enterState(AIState.CHASE, scaledRecovery(phaseTwoActivated ? 0.48 : 0.62));
                 }
                 break;
         }
@@ -221,33 +259,33 @@ public class FinalBossVex extends Boss {
         }
     }
 
-    private void updatePhase1Decision(double absDx, double dx, double dy, double dist) {
-        if (absDx <= 145.0) {
+    private void updatePhase1Decision(double absDx, PlayableCharacter player) {
+        if (absDx <= 148.0) {
             vx = 0.0;
             comboStep = 0;
             currentPattern = (patternCounter % 3 == 2)
                 ? AttackPattern.CORE_MORTAR_SLAM
                 : AttackPattern.TITAN_COMBO;
             patternCounter++;
-            double tele = (currentPattern == AttackPattern.CORE_MORTAR_SLAM) ? 0.78 : 0.68;
-            enterState(AIState.TELEGRAPH, tele);
-        } else if (absDx <= 580.0 && stateTimer <= 0.0) {
+            enterState(AIState.TELEGRAPH, scaledTelegraph(currentPattern == AttackPattern.CORE_MORTAR_SLAM ? 0.78 : 0.68));
+        } else if (absDx <= 620.0 && stateTimer <= 0.0) {
             vx = 0.0;
             comboStep = 0;
             currentPattern = (patternCounter % 2 == 0)
                 ? AttackPattern.STAGGERED_VOLLEY
                 : AttackPattern.CORE_MORTAR_SLAM;
             patternCounter++;
-            aimDirX = dx / dist;
-            aimDirY = dy / dist;
-            double tele = (currentPattern == AttackPattern.STAGGERED_VOLLEY) ? 0.68 : 0.76;
-            enterState(AIState.TELEGRAPH, tele);
+            double[] aim = computePredictedAim(getCenterX(), y + 34, player, scaledProjSpeed(395.0));
+            aimDirX = aim[0];
+            aimDirY = aim[1];
+            enterState(AIState.TELEGRAPH, scaledTelegraph(currentPattern == AttackPattern.STAGGERED_VOLLEY ? 0.68 : 0.76));
         } else {
-            vx = facingRight ? CHASE_SPEED_P1 : -CHASE_SPEED_P1;
+            double spd = scaledMoveSpeed(BASE_CHASE_P1);
+            vx = facingRight ? spd : -spd;
         }
     }
 
-    private void updatePhase2Decision(double absDx, double dx, double dy, double dist) {
+    private void updatePhase2Decision(double absDx, PlayableCharacter player) {
         if (absDx <= 155.0 && stateTimer <= 0.0) {
             vx = 0.0;
             comboStep = 0;
@@ -255,8 +293,7 @@ public class FinalBossVex extends Boss {
                 ? AttackPattern.TITAN_COMBO
                 : AttackPattern.OVERDRIVE_COMBO;
             patternCounter++;
-            double tele = (currentPattern == AttackPattern.TITAN_COMBO) ? 0.60 : 0.68;
-            enterState(AIState.TELEGRAPH, tele);
+            enterState(AIState.TELEGRAPH, scaledTelegraph(currentPattern == AttackPattern.TITAN_COMBO ? 0.60 : 0.68));
         } else if (stateTimer <= 0.0) {
             vx = 0.0;
             comboStep = 0;
@@ -265,56 +302,84 @@ public class FinalBossVex extends Boss {
             if (cycle == 0) {
                 currentPattern = AttackPattern.SWEEPING_LASER;
                 sweepLaserY = floorY - 56.0;
-                enterState(AIState.TELEGRAPH, 1.00);
+                enterState(AIState.TELEGRAPH, scaledTelegraph(0.98));
             } else if (cycle == 1) {
                 currentPattern = AttackPattern.OVERDRIVE_COMBO;
-                enterState(AIState.TELEGRAPH, 0.70);
+                enterState(AIState.TELEGRAPH, scaledTelegraph(0.68));
             } else {
                 currentPattern = AttackPattern.ORBITAL_CROSSFIRE;
-                aimDirX = dx / dist;
-                aimDirY = dy / dist;
-                enterState(AIState.TELEGRAPH, 0.74);
+                double[] aim = computePredictedAim(getCenterX(), y + 34, player, scaledProjSpeed(395.0));
+                aimDirX = aim[0];
+                aimDirY = aim[1];
+                enterState(AIState.TELEGRAPH, scaledTelegraph(0.72));
             }
         } else {
-            vx = facingRight ? CHASE_SPEED_P2 : -CHASE_SPEED_P2;
+            double spd = scaledMoveSpeed(BASE_CHASE_P2);
+            vx = facingRight ? spd : -spd;
         }
     }
 
-    private void beginPatternAttack() {
+    private void beginPatternAttack(int maxTitanHits) {
         playerHitThisAttack = false;
+        double swSpeed = scaledProjSpeed(380.0);
 
         switch (currentPattern) {
             case TITAN_COMBO:
                 if (comboStep == 0) {
-                    vx = facingRight ? 210.0 : -210.0;
-                    activeAttackDamage = 17;
+                    vx = (facingRight ? 210.0 : -210.0) * (1.0 + difficulty.getAiTier() * 0.05);
+                    activeAttackDamage = scaledDamage(17);
                     activeAttackKnockback = facingRight ? 280.0 : -280.0;
                     enterState(AIState.ATTACK, 0.20);
+                } else if (comboStep == 1 && maxTitanHits == 3) {
+                    vx = (facingRight ? 260.0 : -260.0) * (1.0 + difficulty.getAiTier() * 0.05);
+                    activeAttackDamage = scaledDamage(19);
+                    activeAttackKnockback = facingRight ? 320.0 : -320.0;
+                    enterState(AIState.ATTACK, 0.20);
                 } else {
-                    vx = facingRight ? 280.0 : -280.0;
-                    activeAttackDamage = 21;
-                    activeAttackKnockback = facingRight ? 340.0 : -340.0;
+                    vx = (facingRight ? 295.0 : -295.0) * (1.0 + difficulty.getAiTier() * 0.06);
+                    activeAttackDamage = scaledDamage(22);
+                    activeAttackKnockback = facingRight ? 360.0 : -360.0;
                     enterState(AIState.ATTACK, 0.22);
+                    if (comboStep >= 2) {
+                        spawnProjectile(Projectile.createFloorShockwave(
+                            getCenterX() + (facingRight ? 24 : -68), floorY, facingRight, scaledDamage(16), swSpeed
+                        ));
+                        if (difficulty.getAiTier() >= 5) {
+                            spawnProjectile(Projectile.createEnemyBolt(
+                                getCenterX() + (facingRight ? 34 : -48), y + 40,
+                                (facingRight ? 1.0 : -1.0) * scaledProjSpeed(460.0), 0.0,
+                                scaledDamage(15), new Color(250, 204, 21)
+                            ));
+                        }
+                    }
                 }
                 requestCameraShake(4.8, 0.14);
                 break;
 
-            case STAGGERED_VOLLEY:
-                fireSpreadBolts(new double[] { -0.28, 0.0, 0.28 }, 390.0, 14, new Color(239, 68, 68));
-                subWavePending = true;
-                subWaveTimer = 0.36;
-                enterState(AIState.ATTACK, 0.44);
+            case STAGGERED_VOLLEY: {
+                double[] wave1 = (difficulty.getAiTier() >= 4)
+                    ? new double[] { -0.36, -0.18, 0.0, 0.18, 0.36 }
+                    : new double[] { -0.28, 0.0, 0.28 };
+                fireSpreadBolts(wave1, scaledProjSpeed(390.0), scaledDamage(14), new Color(239, 68, 68));
+                subWavesRemaining = (difficulty.getAiTier() >= 5) ? 2 : 1;
+                subWaveTimer = Math.max(0.24, 0.36 - difficulty.getAiTier() * 0.02);
+                enterState(AIState.ATTACK, subWavesRemaining * 0.34 + 0.14);
                 requestCameraShake(3.0, 0.10);
                 break;
+            }
 
             case CORE_MORTAR_SLAM:
                 vx = 0.0;
-                activeAttackDamage = 19;
+                activeAttackDamage = scaledDamage(19);
                 activeAttackKnockback = facingRight ? 300.0 : -300.0;
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, 16));
-                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, 16));
-                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -260.0, -540.0, 14, new Color(251, 146, 60)));
-                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 260.0, -540.0, 14, new Color(251, 146, 60)));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, scaledDamage(16), swSpeed));
+                spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, scaledDamage(16), swSpeed));
+                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -260.0, -540.0, scaledDamage(14), new Color(251, 146, 60)));
+                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 260.0, -540.0, scaledDamage(14), new Color(251, 146, 60)));
+                if (difficulty.getAiTier() >= 3) {
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -420.0, -510.0, scaledDamage(14), new Color(251, 146, 60)));
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 420.0, -510.0, scaledDamage(14), new Color(251, 146, 60)));
+                }
                 enterState(AIState.ATTACK, 0.24);
                 requestCameraShake(7.5, 0.22);
                 break;
@@ -326,8 +391,16 @@ public class FinalBossVex extends Boss {
                     ? Math.max(120.0, arenaMaxX - (x + width - 4))
                     : Math.max(120.0, (x + 4) - arenaMinX);
                 spawnProjectile(Projectile.createSweepingLaser(
-                    laserX, sweepLaserY - 14.0, laserW, 28.0, facingRight, 22
+                    laserX, sweepLaserY - 14.0, laserW, 28.0, facingRight, scaledDamage(22)
                 ));
+                if (difficulty.getAiTier() >= 2 && comboStep == 0) {
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 16,
+                        facingRight ? 260.0 : -260.0, -520.0, scaledDamage(13), new Color(251, 146, 60)));
+                }
+                if (difficulty.getAiTier() >= 5 && comboStep == 1) {
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, scaledDamage(15), swSpeed));
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, scaledDamage(15), swSpeed));
+                }
                 enterState(AIState.ATTACK, 0.36);
                 requestCameraShake(8.5, 0.28);
                 break;
@@ -335,33 +408,52 @@ public class FinalBossVex extends Boss {
 
             case OVERDRIVE_COMBO:
                 if (comboStep == 0) {
-                    vx = facingRight ? OVERDRIVE_DASH_SPEED : -OVERDRIVE_DASH_SPEED;
-                    activeAttackDamage = 18;
+                    double dashSpd = scaledMoveSpeed(BASE_OVERDRIVE_DASH);
+                    vx = facingRight ? dashSpd : -dashSpd;
+                    activeAttackDamage = scaledDamage(18);
                     activeAttackKnockback = facingRight ? 340.0 : -340.0;
                     enterState(AIState.ATTACK, 0.46);
                     requestCameraShake(5.5, 0.16);
-                } else {
-                    // Tebasan balik setelah berhenti dari dash
-                    vx = facingRight ? 240.0 : -240.0;
-                    activeAttackDamage = 22;
+                } else if (comboStep == 1) {
+                    vx = (facingRight ? 250.0 : -250.0) * (1.0 + difficulty.getAiTier() * 0.05);
+                    activeAttackDamage = scaledDamage(22);
                     activeAttackKnockback = facingRight ? 360.0 : -360.0;
                     enterState(AIState.ATTACK, 0.22);
                     requestCameraShake(6.0, 0.16);
+                } else {
+                    // Very Hard+: Tahap ke-3 Overdrive Slam + Shockwaves + Mortars!
+                    vx = 0.0;
+                    activeAttackDamage = scaledDamage(22);
+                    activeAttackKnockback = facingRight ? 360.0 : -360.0;
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX() - 44, floorY, false, scaledDamage(16), swSpeed));
+                    spawnProjectile(Projectile.createFloorShockwave(getCenterX(), floorY, true, scaledDamage(16), swSpeed));
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 16, -240.0, -520.0, scaledDamage(14), new Color(251, 146, 60)));
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 16, 240.0, -520.0, scaledDamage(14), new Color(251, 146, 60)));
+                    enterState(AIState.ATTACK, 0.24);
+                    requestCameraShake(8.5, 0.26);
                 }
                 break;
 
-            case ORBITAL_CROSSFIRE:
-                fireSpreadBolts(new double[] { -0.38, -0.13, 0.13, 0.38 }, 380.0, 14, new Color(251, 146, 60));
-                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -320.0, -560.0, 14, new Color(251, 146, 60)));
-                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 320.0, -560.0, 14, new Color(251, 146, 60)));
-                subWavePending = true;
-                subWaveTimer = 0.44;
-                enterState(AIState.ATTACK, 0.50);
+            case ORBITAL_CROSSFIRE: {
+                double[] spread = (difficulty.getAiTier() >= 4)
+                    ? new double[] { -0.46, -0.23, 0.0, 0.23, 0.46 }
+                    : new double[] { -0.38, -0.13, 0.13, 0.38 };
+                fireSpreadBolts(spread, scaledProjSpeed(385.0), scaledDamage(14), new Color(251, 146, 60));
+                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -320.0, -560.0, scaledDamage(14), new Color(251, 146, 60)));
+                spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 320.0, -560.0, scaledDamage(14), new Color(251, 146, 60)));
+                if (difficulty.getAiTier() >= 3) {
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, -170.0, -590.0, scaledDamage(14), new Color(251, 146, 60)));
+                    spawnProjectile(Projectile.createArcingMortar(getCenterX() - 9, y + 18, 170.0, -590.0, scaledDamage(14), new Color(251, 146, 60)));
+                }
+                subWavesRemaining = (difficulty.getAiTier() >= 5) ? 2 : 1;
+                subWaveTimer = Math.max(0.28, 0.42 - difficulty.getAiTier() * 0.025);
+                enterState(AIState.ATTACK, subWavesRemaining * 0.38 + 0.16);
                 requestCameraShake(6.0, 0.18);
                 break;
+            }
 
             default:
-                enterState(AIState.RECOVERY, 0.85);
+                enterState(AIState.RECOVERY, scaledRecovery(0.85));
                 break;
         }
         syncAttackHitbox();
@@ -384,7 +476,8 @@ public class FinalBossVex extends Boss {
                 || (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 1)) {
             vx *= Math.pow(0.08, dt);
         } else if (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 0) {
-            vx = facingRight ? OVERDRIVE_DASH_SPEED : -OVERDRIVE_DASH_SPEED;
+            double dashSpd = scaledMoveSpeed(BASE_OVERDRIVE_DASH);
+            vx = facingRight ? dashSpd : -dashSpd;
             if ((facingRight && x + width >= arenaMaxX - 6) || (!facingRight && x <= arenaMinX + 6)) {
                 stateTimer = 0.0;
                 requestCameraShake(7.0, 0.18);
@@ -393,24 +486,27 @@ public class FinalBossVex extends Boss {
     }
 
     private double computeRecoveryDuration() {
+        double base;
         switch (currentPattern) {
-            case SWEEPING_LASER: return 1.25;
-            case OVERDRIVE_COMBO: return 1.22;
-            case ORBITAL_CROSSFIRE: return 1.15;
-            case CORE_MORTAR_SLAM: return 1.05;
-            case TITAN_COMBO: return phaseTwoActivated ? 0.92 : 1.02;
-            default: return 0.98;
+            case SWEEPING_LASER: base = 1.25; break;
+            case OVERDRIVE_COMBO: base = 1.22; break;
+            case ORBITAL_CROSSFIRE: base = 1.15; break;
+            case CORE_MORTAR_SLAM: base = 1.05; break;
+            case TITAN_COMBO: base = phaseTwoActivated ? 0.92 : 1.02; break;
+            default: base = 0.98; break;
         }
+        return scaledRecovery(base);
     }
 
     private void syncAttackHitbox() {
         if (currentPattern == AttackPattern.TITAN_COMBO
                 || (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 1)) {
-            double rw = comboStep == 1 ? 108.0 : 94.0;
+            double rw = comboStep >= 1 ? 108.0 : 94.0;
             double rh = 72.0;
             double hx = facingRight ? (x + width - 8) : (x - rw + 8);
             activeAttackHitbox = new Rectangle2D.Double(hx, y + 18, rw, rh);
-        } else if (currentPattern == AttackPattern.CORE_MORTAR_SLAM) {
+        } else if (currentPattern == AttackPattern.CORE_MORTAR_SLAM
+                || (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 2)) {
             activeAttackHitbox = new Rectangle2D.Double(x - 42, y + height - 46, width + 84, 46);
         } else if (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 0) {
             activeAttackHitbox = new Rectangle2D.Double(x - 8, y + 26, width + 16, height - 26);
@@ -473,12 +569,14 @@ public class FinalBossVex extends Boss {
                 g2.drawRect(lx, sy + sh / 2 - 5, 340, 10);
             } else if (currentPattern == AttackPattern.TITAN_COMBO
                     || (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 1)) {
-                g2.setColor(comboStep == 1 ? new Color(249, 115, 22) : new Color(250, 204, 21));
+                g2.setColor(comboStep >= 2 ? new Color(239, 68, 68)
+                          : (comboStep == 1 ? new Color(249, 115, 22) : new Color(250, 204, 21)));
                 int wx = facingRight ? (sx - 10) : (sx + sw - 6);
                 g2.fillRect(wx, sy - 26, 16, 56);
                 g2.setColor(new Color(254, 249, 195));
                 g2.fillRect(wx + 4, sy - 22, 8, 48);
-            } else if (currentPattern == AttackPattern.CORE_MORTAR_SLAM) {
+            } else if (currentPattern == AttackPattern.CORE_MORTAR_SLAM
+                    || (currentPattern == AttackPattern.OVERDRIVE_COMBO && comboStep == 2)) {
                 g2.setColor(new Color(239, 68, 68, 130));
                 g2.fillRect(sx - 64, sy + sh - 10, sw + 128, 10);
                 g2.setColor(new Color(250, 204, 21));

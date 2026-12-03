@@ -1,6 +1,7 @@
 package entity.enemy;
 
 import core.Camera;
+import entity.combat.Projectile;
 import entity.player.PlayableCharacter;
 import world.Platform;
 
@@ -10,30 +11,32 @@ import java.awt.geom.Rectangle2D;
 import java.util.List;
 
 /**
- * Red Eclipse Patrol — Pola 2 Variasi Taktis (damage lebih rendah, pola lebih kompleks):
- * 1) 2-Hit Combo Slash (tebasan 1 -> jeda singkat -> lunge slash 2 dengan arah terkunci)
- * 2) Leap Cleave (lompatan pendek dari jarak menengah -> tebasan jatuh)
+ * Red Eclipse Patrol — Kecerdasan & Pola Berkembang sesuai Difficulty:
+ * - Very Easy / Easy: 2-Hit Combo + Leap Cleave
+ * - Normal+: Heal-Punish Leap
+ * - Hard+: 3-Hit Combo + Mid-Combo Tracking (berbalik arah di tengah kombo)
+ * - Very Hard / Extreme: Plasma Wave Finisher di hit terakhir & Tactical Backstep Counter
  */
 public class PatrolAndroid extends Enemy {
 
     private enum MovePattern {
-        DOUBLE_COMBO,
+        COMBO_SLASH,
         LEAP_CLEAVE
     }
 
     private final double patrolMinX;
     private final double patrolMaxX;
 
-    private MovePattern pattern = MovePattern.DOUBLE_COMBO;
+    private MovePattern pattern = MovePattern.COMBO_SLASH;
     private int comboStep = 0;
     private int cycleCounter = 0;
+    private double backstepCooldown = 0.0;
 
-    private static final double PATROL_SPEED = 78.0;
-    private static final double CHASE_SPEED = 135.0;
-    private static final double AGGRO_RANGE = 350.0;
-    private static final double CLOSE_RANGE = 82.0;
-    private static final double LEAP_MIN_RANGE = 130.0;
-    private static final double LEAP_MAX_RANGE = 225.0;
+    private static final double BASE_PATROL_SPEED = 78.0;
+    private static final double BASE_CHASE_SPEED = 135.0;
+    private static final double CLOSE_RANGE = 84.0;
+    private static final double LEAP_MIN_RANGE = 128.0;
+    private static final double LEAP_MAX_RANGE = 250.0;
 
     public PatrolAndroid(double x, double y, double patrolMinX, double patrolMaxX) {
         super(x, y, 36, 54, 85, 30);
@@ -50,7 +53,8 @@ public class PatrolAndroid extends Enemy {
         super.resetToSpawn();
         this.comboStep = 0;
         this.cycleCounter = 0;
-        this.pattern = MovePattern.DOUBLE_COMBO;
+        this.backstepCooldown = 0.0;
+        this.pattern = MovePattern.COMBO_SLASH;
     }
 
     @Override
@@ -59,6 +63,7 @@ public class PatrolAndroid extends Enemy {
             return;
         }
         updateCommonTimers(dt);
+        if (backstepCooldown > 0.0) backstepCooldown = Math.max(0.0, backstepCooldown - dt);
 
         if (knockbackLockTimer > 0.0) {
             vx *= 0.88;
@@ -66,14 +71,17 @@ public class PatrolAndroid extends Enemy {
             return;
         }
 
+        double aggroRange = 350.0 + difficulty.getAiTier() * 34.0;
         double dx = player.getCenterX() - getCenterX();
         double dy = Math.abs(player.getCenterY() - getCenterY());
         double absDx = Math.abs(dx);
-        boolean playerVisible = player.isAlive() && absDx <= AGGRO_RANGE && dy <= 120.0;
+        boolean playerVisible = player.isAlive() && absDx <= aggroRange && dy <= 135.0;
+
+        int maxComboHits = (difficulty.getAiTier() >= 3) ? 3 : 2;
 
         switch (aiState) {
             case PATROL:
-                vx = facingRight ? PATROL_SPEED : -PATROL_SPEED;
+                vx = facingRight ? scaledMoveSpeed(BASE_PATROL_SPEED) : -scaledMoveSpeed(BASE_PATROL_SPEED);
                 double probeX = facingRight ? (x + width + 6) : (x - 6);
                 if (x <= patrolMinX) {
                     facingRight = true;
@@ -84,7 +92,7 @@ public class PatrolAndroid extends Enemy {
                 }
 
                 if (playerVisible) {
-                    enterState(AIState.CHASE, 0.25);
+                    enterState(AIState.CHASE, 0.22);
                 }
                 break;
 
@@ -96,20 +104,39 @@ public class PatrolAndroid extends Enemy {
                 facingRight = dx >= 0.0;
                 stateTimer = Math.max(0.0, stateTimer - dt);
 
+                // Very Hard+: Reaksi backstep cepat lalu langsung Leap Cleave bila pemain mengayun dekat
+                if (difficulty.getAiTier() >= 4 && grounded && backstepCooldown <= 0.0
+                        && absDx <= 110.0 && player.getActiveMeleeHitbox() != null) {
+                    double backProbe = facingRight ? (x - 65) : (x + width + 65);
+                    if (hasFloorAhead(backProbe, platforms)) {
+                        vx = facingRight ? -310.0 : 310.0;
+                        vy = -180.0;
+                        grounded = false;
+                        backstepCooldown = 2.6;
+                        pattern = MovePattern.LEAP_CLEAVE;
+                        comboStep = 0;
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(0.46));
+                        break;
+                    }
+                }
+
+                // Normal+: Heal-Punish (langsung melompat menerjang pemain yang sedang Heal)
+                boolean healPunish = difficulty.canPunishHeal() && player.isHealing() && grounded
+                    && absDx > CLOSE_RANGE && absDx <= LEAP_MAX_RANGE + 55.0;
+
                 if (absDx <= CLOSE_RANGE) {
                     vx = 0.0;
-                    pattern = MovePattern.DOUBLE_COMBO;
+                    pattern = MovePattern.COMBO_SLASH;
                     comboStep = 0;
-                    enterState(AIState.TELEGRAPH, 0.58);
-                } else if (grounded && stateTimer <= 0.0 && absDx >= LEAP_MIN_RANGE && absDx <= LEAP_MAX_RANGE
-                        && (cycleCounter % 2 == 1)) {
-                    // Leap Cleave jika ada lantai aman di depan
+                    enterState(AIState.TELEGRAPH, scaledTelegraph(0.58));
+                } else if (grounded && (healPunish || (stateTimer <= 0.0 && absDx >= LEAP_MIN_RANGE && absDx <= LEAP_MAX_RANGE
+                        && (difficulty.getAiTier() >= 2 || cycleCounter % 2 == 1)))) {
                     double jumpProbe = facingRight ? (x + width + 90) : (x - 90);
                     if (hasFloorAhead(jumpProbe, platforms)) {
                         vx = 0.0;
                         pattern = MovePattern.LEAP_CLEAVE;
                         comboStep = 0;
-                        enterState(AIState.TELEGRAPH, 0.64);
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(0.62));
                     } else {
                         moveChase(platforms);
                     }
@@ -120,28 +147,31 @@ public class PatrolAndroid extends Enemy {
 
             case TELEGRAPH:
                 vx *= 0.78;
+                // Hard+: Mid-combo tracking (berbalik arah mengikuti posisi pemain di tengah kombo!)
+                if (difficulty.canTrackMidCombo() && comboStep > 0 && stateTimer > 0.14) {
+                    facingRight = dx >= 0.0;
+                }
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    beginAttackStep();
+                    beginAttackStep(maxComboHits);
                 }
                 break;
 
             case ATTACK:
-                if (pattern == MovePattern.DOUBLE_COMBO) {
+                if (pattern == MovePattern.COMBO_SLASH) {
                     vx *= 0.88;
                 }
                 stateTimer -= dt;
                 updateSlashHitbox();
                 if (stateTimer <= 0.0) {
-                    if (pattern == MovePattern.DOUBLE_COMBO && comboStep == 0) {
-                        // Arah terkunci saat combo ke-2 -> menghindar ke punggung musuh memberi ruang Backstab!
-                        comboStep = 1;
+                    if (pattern == MovePattern.COMBO_SLASH && comboStep + 1 < maxComboHits) {
+                        comboStep++;
                         vx = 0.0;
-                        enterState(AIState.TELEGRAPH, 0.34);
+                        enterState(AIState.TELEGRAPH, scaledTelegraph(0.34));
                     } else {
                         vx = 0.0;
                         cycleCounter++;
-                        enterState(AIState.RECOVERY, 0.96);
+                        enterState(AIState.RECOVERY, scaledRecovery(0.96));
                     }
                 }
                 break;
@@ -150,7 +180,7 @@ public class PatrolAndroid extends Enemy {
                 vx *= 0.80;
                 stateTimer -= dt;
                 if (stateTimer <= 0.0) {
-                    enterState(playerVisible ? AIState.CHASE : AIState.PATROL, 0.40);
+                    enterState(playerVisible ? AIState.CHASE : AIState.PATROL, scaledRecovery(0.38));
                 }
                 break;
         }
@@ -166,35 +196,58 @@ public class PatrolAndroid extends Enemy {
         if (grounded && !hasFloorAhead(chaseProbe, platforms)) {
             vx = 0.0;
         } else {
-            vx = facingRight ? CHASE_SPEED : -CHASE_SPEED;
+            double speed = scaledMoveSpeed(BASE_CHASE_SPEED);
+            vx = facingRight ? speed : -speed;
         }
     }
 
-    private void beginAttackStep() {
+    private void beginAttackStep(int maxComboHits) {
         playerHitThisAttack = false;
+        double lungeScale = 1.0 + difficulty.getAiTier() * 0.06;
+
         if (pattern == MovePattern.LEAP_CLEAVE) {
-            vx = facingRight ? 245.0 : -245.0;
-            vy = -310.0;
+            vx = (facingRight ? 245.0 : -245.0) * lungeScale;
+            vy = -315.0;
             grounded = false;
-            activeAttackDamage = 14;
-            activeAttackKnockback = facingRight ? 230.0 : -230.0;
+            activeAttackDamage = scaledDamage(14);
+            activeAttackKnockback = facingRight ? 235.0 : -235.0;
             enterState(AIState.ATTACK, 0.32);
+            if (difficulty.getAiTier() >= 5) {
+                firePlasmaSlashWave();
+            }
         } else if (comboStep == 0) {
-            vx = facingRight ? 150.0 : -150.0;
-            activeAttackDamage = 11;
+            vx = (facingRight ? 150.0 : -150.0) * lungeScale;
+            activeAttackDamage = scaledDamage(11);
             activeAttackKnockback = facingRight ? 160.0 : -160.0;
             enterState(AIState.ATTACK, 0.16);
+        } else if (comboStep == 1 && maxComboHits == 3) {
+            vx = (facingRight ? 205.0 : -205.0) * lungeScale;
+            activeAttackDamage = scaledDamage(13);
+            activeAttackKnockback = facingRight ? 200.0 : -200.0;
+            enterState(AIState.ATTACK, 0.17);
         } else {
-            vx = facingRight ? 225.0 : -225.0;
-            activeAttackDamage = 14;
-            activeAttackKnockback = facingRight ? 240.0 : -240.0;
+            vx = (facingRight ? 255.0 : -255.0) * lungeScale;
+            activeAttackDamage = scaledDamage(15);
+            activeAttackKnockback = facingRight ? 260.0 : -260.0;
             enterState(AIState.ATTACK, 0.19);
+            // Very Hard / Extreme: tebasan penutup melepaskan gelombang plasma jarak menengah
+            if (difficulty.getAiTier() >= 4) {
+                firePlasmaSlashWave();
+            }
         }
         updateSlashHitbox();
     }
 
+    private void firePlasmaSlashWave() {
+        double bx = facingRight ? (x + width + 4) : (x - 20);
+        double speed = scaledProjSpeed(340.0) * (facingRight ? 1.0 : -1.0);
+        spawnProjectile(Projectile.createEnemyBolt(
+            bx, y + 20, speed, 0.0, scaledDamage(11), new Color(248, 113, 113)
+        ));
+    }
+
     private void updateSlashHitbox() {
-        double reachW = (pattern == MovePattern.LEAP_CLEAVE || comboStep == 1) ? 58.0 : 48.0;
+        double reachW = (pattern == MovePattern.LEAP_CLEAVE || comboStep >= 1) ? 60.0 : 50.0;
         double reachH = 38.0;
         double hx = facingRight ? (x + width - 4) : (x - reachW + 4);
         double hy = y + 8.0;
@@ -232,7 +285,8 @@ public class PatrolAndroid extends Enemy {
         g2.fillRect(visorX, sy + 5, 10, 4);
 
         if (aiState == AIState.TELEGRAPH) {
-            g2.setColor(pattern == MovePattern.LEAP_CLEAVE ? new Color(249, 115, 22) : new Color(250, 204, 21));
+            g2.setColor(comboStep >= 2 ? new Color(239, 68, 68)
+                      : (pattern == MovePattern.LEAP_CLEAVE ? new Color(249, 115, 22) : new Color(250, 204, 21)));
             int wx = facingRight ? (sx - 4) : (sx + sw - 4);
             g2.fillRect(wx, sy - 8, 8, 30);
             g2.setColor(new Color(254, 240, 138));
