@@ -279,6 +279,7 @@ public class WorldManager implements WorldContext {
         checkpointSpawnX = cp1.getSpawnX();
         checkpointSpawnY = cp1.getSpawnY();
 
+        m.addInteractable(new TechMerchantNPC("Riku [Armory Tech]", 330, 580));
         m.addInteractable(new CommanderNPC(470, 580));
 
         m.addEnemy(new PatrolAndroid(890, 526, 720, 1080));
@@ -334,7 +335,7 @@ public class WorldManager implements WorldContext {
         Checkpoint cp2 = new Checkpoint(2, "Uplink Node #2", 210, 560);
         allCheckpoints.add(cp2);
         m.addInteractable(cp2);
-        m.addInteractable(new TechMerchantNPC("Kael [Tech-Merchant]", 1475, 448));
+        m.addInteractable(new TechMerchantNPC("Kael [Tech-Merchant]", 390, 560));
 
         m.addEnemy(new PatrolAndroid(1420, 486, 1305, 1625));
         m.addEnemy(new Drone(1480, 365, 1180, 1700));
@@ -396,13 +397,14 @@ public class WorldManager implements WorldContext {
         Checkpoint cp3 = new Checkpoint(3, "Uplink Node #3", 210, 580);
         allCheckpoints.add(cp3);
         m.addInteractable(cp3);
+        m.addInteractable(new TechMerchantNPC("Vira [Spire Tech]", 345, 580));
 
         map3ShortcutGate = new SecurityGate(1920, 404, 32, 176, SecurityGate.GateMode.ONE_WAY_EAST_SHORTCUT);
         m.addGate(map3ShortcutGate);
 
         m.addInteractable(new TechMerchantNPC("Sera [Field Engineer]", 2055, 580));
 
-        m.addEnemy(new PatrolAndroid(840, 526, 620, 1180));
+        m.addEnemy(new PatrolAndroid(1000, 526, 880, 1240));
         m.addEnemy(new Turret(1380, 540));
         m.addEnemy(new PatrolAndroid(1740, 526, 1600, 1890));
 
@@ -431,26 +433,27 @@ public class WorldManager implements WorldContext {
             new Color(36, 20, 32), new Color(239, 68, 68), new Color(98, 48, 68));
         m.addPlatform(mainDeck);
 
-        Platform leftLedge = styledPlatform(480, 456, 155, 16, Platform.Style.CITADEL,
+        Platform leftLedge = styledPlatform(570, 456, 155, 16, Platform.Style.CITADEL,
             new Color(48, 26, 40), new Color(250, 204, 21), new Color(118, 56, 78)).setOneWay(true);
         m.addPlatform(leftLedge);
 
-        Platform rightLedge = styledPlatform(965, 456, 155, 16, Platform.Style.CITADEL,
+        Platform rightLedge = styledPlatform(1090, 456, 155, 16, Platform.Style.CITADEL,
             new Color(48, 26, 40), new Color(250, 204, 21), new Color(118, 56, 78)).setOneWay(true);
         m.addPlatform(rightLedge);
 
-        Checkpoint cp4 = new Checkpoint(4, "Uplink Node #4", 118, 580);
+        Checkpoint cp4 = new Checkpoint(4, "Uplink Node #4", 115, 580);
         allCheckpoints.add(cp4);
         m.addInteractable(cp4);
+        m.addInteractable(new TechMerchantNPC("Orin [Sanctum Tech]", 248, 580));
 
-        map4FogGate = new FogGate(260, 0, 28, 580);
+        map4FogGate = new FogGate(392, 0, 28, 580);
         m.addPlatform(map4FogGate);
         m.addInteractable(map4FogGate);
 
         vexConsoleBarrier = new EnergyBarrier(1396, 0, 24, 580, true, new Color(239, 68, 68));
         m.addPlatform(vexConsoleBarrier);
 
-        finalBossVex = new FinalBossVex(1180, 580, 296, 1390);
+        finalBossVex = new FinalBossVex(1200, 580, 426, 1390);
         m.addEnemy(finalBossVex);
 
         controlConsole = new ControlConsole(1468, 580);
@@ -1240,7 +1243,7 @@ public class WorldManager implements WorldContext {
         if (inBossFight || finalBossDefeated || finalBossVex == null || player == null) {
             return;
         }
-        player.setX(322.0);
+        player.setX(450.0);
         player.setY(524.0);
         player.setVx(0.0);
         player.setVy(0.0);
